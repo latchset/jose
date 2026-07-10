@@ -199,7 +199,17 @@ jose_jwk_exc(jose_cfg_t *cfg, const json_t *lcl, const json_t *rem);
  * Performs KEM encapsulation using a public JWK.
  *
  * Returns a JSON object containing the shared secret as an oct JWK
- * ("ss") and the ciphertext as a base64url string ("ct").
+ * ("ss") and the ciphertext as a base64url string ("ct"). The
+ * ciphertext is public; the shared secret is not.
+ *
+ * The JSON library releases strings without zeroizing them, so
+ * callers handling sensitive material should cleanse the buffer
+ * behind the "k" member of "ss" before releasing the output
+ * object, for example:
+ *
+ *     json_t *k = json_object_get(json_object_get(out, "ss"), "k");
+ *     OPENSSL_cleanse((void *) json_string_value(k),
+ *                     json_string_length(k));
  *
  * \param cfg  The configuration context (optional).
  * \param pub  The public JWK to encapsulate against.
@@ -213,9 +223,19 @@ jose_jwk_kem_enc(jose_cfg_t *cfg, const json_t *pub);
  *
  * Returns the shared secret as an oct JWK.
  *
- * The returned object contains secret material. Callers handling
- * sensitive key material should cleanse the "k" value before
- * releasing it.
+ * Per FIPS 203, decapsulating a ciphertext that was not produced
+ * for the key does not fail: it returns a pseudorandom shared
+ * secret instead. A successful return therefore does not prove the
+ * ciphertext was genuine.
+ *
+ * The JSON library releases strings without zeroizing them, so
+ * callers handling sensitive material should cleanse the buffer
+ * behind the "k" member before releasing the output object, for
+ * example:
+ *
+ *     json_t *k = json_object_get(out, "k");
+ *     OPENSSL_cleanse((void *) json_string_value(k),
+ *                     json_string_length(k));
  *
  * \param cfg  The configuration context (optional).
  * \param prv  The private JWK to decapsulate with.
