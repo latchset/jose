@@ -165,6 +165,33 @@ test_allocator_io_operations(void)
 }
 
 static void
+test_io_feed_overflow(void)
+{
+    jose_reset_alloc();
+    
+    void *buf = NULL;
+    size_t len = 0;
+    
+    jose_io_t *io = jose_io_malloc(NULL, &buf, &len);
+    assert(io != NULL);
+    
+    const char *test_data = "overflow guard";
+    assert(io->feed(io, test_data, strlen(test_data)));
+    assert(len == strlen(test_data));
+    
+    /* A feed whose length would overflow the accumulated buffer size
+     * must be refused before any reallocation is attempted, leaving
+     * the buffer and its length untouched. */
+    assert(!io->feed(io, test_data, SIZE_MAX - 10));
+    assert(len == strlen(test_data));
+    assert(memcmp(buf, test_data, len) == 0);
+    
+    jose_io_decref(io);
+    
+    printf("IO feed overflow guard - rejected a length of SIZE_MAX - 10\n");
+}
+
+static void
 test_allocator_failures(void)
 {
     jose_cfg_auto_t *cfg = jose_cfg();
@@ -339,6 +366,7 @@ main(int argc, char *argv[])
     
     test_allocator_set_get();
     test_allocator_io_operations();
+    test_io_feed_overflow();
     test_allocator_failures();
     test_multiple_configs();
     test_null_config();
