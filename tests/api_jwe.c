@@ -72,6 +72,43 @@ make_data(size_t len)
     return data;
 }
 
+/* A "protected" header given as a JSON object, rather than as a base64url
+ * string, still belongs to the JWE. Decryption must not release it. */
+static void
+test_dec_protected_object(void)
+{
+    static const char *const zip[] = { NULL, "DEF" };
+    json_auto_t *cek = json_pack("{s:s}", "alg", "A128GCM");
+
+    assert(cek);
+    assert(jose_jwk_gen(NULL, cek));
+
+    for (size_t i = 0; i < sizeof(zip) / sizeof(*zip); i++) {
+        json_auto_t *jwe = NULL;
+        json_t *prt = NULL;
+        size_t ptl = 0;
+
+        assert((jwe = json_pack("{s:{s:s,s:s},s:s,s:s,s:s}",
+                                "protected", "alg", "dir", "enc", "A128GCM",
+                                "iv", "AAAAAAAAAAAAAAAA",
+                                "ciphertext", "AAAA",
+                                "tag", "AAAAAAAAAAAAAAAAAAAAAA")));
+
+        /* Hold a reference of our own, so that a stray release shows up
+         * in the count instead of freeing the header under the JWE. */
+        assert((prt = json_incref(json_object_get(jwe, "protected"))));
+        if (zip[i])
+            assert(json_object_set_new(prt, "zip", json_string(zip[i])) == 0);
+        assert(prt->refcount == 2);
+
+        /* This is not a decryptable JWE; only the references matter. */
+        assert(!jose_jwe_dec_cek(NULL, jwe, cek, &ptl));
+        assert(prt->refcount == 2);
+
+        json_decref(prt);
+    }
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -191,5 +228,8 @@ main(int argc, char *argv[])
         free(zip[i].data);
         zip[i].data = NULL;
     }
+
+    test_dec_protected_object();
+
     return EXIT_SUCCESS;
 }

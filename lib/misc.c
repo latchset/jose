@@ -113,6 +113,10 @@ handle_zip_enc(json_t *json, const void *in, size_t len, void **data, size_t *da
             return true;
         }
         prt = loaded;
+    } else {
+        /* prt is a borrowed reference that the automatic cleanup will
+         * release, so take a reference of our own to balance it. */
+        json_incref(prt);
     }
 
     /* Check if we have "zip" in the protected header. */
@@ -157,6 +161,10 @@ zip_in_protected_header(json_t *json)
             return false;
         }
         prt = loaded;
+    } else {
+        /* prt is a borrowed reference that the automatic cleanup will
+         * release, so take a reference of our own to balance it. */
+        json_incref(prt);
     }
 
     /* Check if we have "zip" in the protected header. */
