@@ -66,6 +66,18 @@ jose fmt -j $prfx.10.jwef -q "AAAAAAAAAAAAAAAAAAAAAA" -s tag -U -o $t/tampered.j
 jose jwe dec -i $t/tampered.jwef -k $prfx.10.jwk && exit 1
 rm -rf $t
 
+# A JWE that fails authentication must give out no plaintext, although
+# all of it has been decrypted by the time the tag is checked.
+t="`mktemp -d`"
+for v in 7 8; do
+    jose fmt -j $prfx.$v.jwef -q "AAAAAAAAAAAAAAAAAAAAAA" -s tag -U -o $t/bad.jwe
+    if jose jwe dec -i $t/bad.jwe -k $prfx.$v.jwk -O $t/pt; then
+        exit 1
+    fi
+    test ! -s $t/pt
+done
+rm -rf $t
+
 # CVE-2023-50967 - test originally from https://github.com/P3ngu1nW/CVE_Request/blob/main/latch-jose.md
 # This test is expected to fail quickly on patched systems.
 prfx="${CVE_2023_50967}/cve-2023-50967"
