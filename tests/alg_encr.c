@@ -79,6 +79,67 @@ test(const jose_hook_alg_t *a, const char *pt, json_t *cek, bool iter)
     assert(memcmp(pt, dbuf, dlen) == 0);
 }
 
+/* Give an io its input a step at a time (0 for all of it at once). */
+static bool
+feed(jose_io_t *io, const uint8_t *in, size_t len, size_t step)
+{
+    if (step == 0)
+        return io->feed(io, in, len);
+
+    for (size_t off = 0, n = 0; off < len; off += n) {
+        n = len - off < step ? len - off : step;
+        if (!io->feed(io, &in[off], n))
+            return false;
+    }
+
+    return true;
+}
+
+/* However the plaintext is split on the way in and the ciphertext on the
+ * way back, the result must be the plaintext. */
+static void
+test_split(const jose_hook_alg_t *a, json_t *cek)
+{
+    static const size_t lens[] = {
+        1, 15, 16, 17, 47, 48, 49, 4095, 4096, 4097, 8191, 8192, 8193, 10000
+    };
+    static const size_t steps[] = { 0, 1, 3, 16, 17, 4096, 4097 };
+    uint8_t pt[10000];
+
+    for (size_t i = 0; i < sizeof(pt); i++)
+        pt[i] = random() & 0xff;
+
+    for (size_t l = 0; l < sizeof(lens) / sizeof(*lens); l++) {
+        for (size_t e = 0; e < sizeof(steps) / sizeof(*steps); e++) {
+            json_auto_t *jwe = json_object();
+            jose_io_auto_t *eb = NULL;
+            jose_io_auto_t *ei = NULL;
+            void *ebuf = NULL;
+            size_t elen = 0;
+
+            assert(jwe);
+            assert((eb = jose_io_malloc(NULL, &ebuf, &elen)));
+            assert((ei = a->encr.enc(a, NULL, jwe, cek, eb)));
+            assert(feed(ei, pt, lens[l], steps[e]));
+            assert(ei->done(ei));
+
+            for (size_t d = 0; d < sizeof(steps) / sizeof(*steps); d++) {
+                jose_io_auto_t *db = NULL;
+                jose_io_auto_t *di = NULL;
+                void *dbuf = NULL;
+                size_t dlen = 0;
+
+                assert((db = jose_io_malloc(NULL, &dbuf, &dlen)));
+                assert((di = a->encr.dec(a, NULL, jwe, cek, db)));
+                assert(feed(di, ebuf, elen, steps[d]));
+                assert(di->done(di));
+                assert(dlen == lens[l]);
+                assert(memcmp(pt, dbuf, dlen) == 0);
+            }
+        }
+    }
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -97,6 +158,8 @@ main(int argc, char *argv[])
             test(a, pts[i], cek, false);
             test(a, pts[i], cek, true);
         }
+
+        test_split(a, cek);
     }
 
     return EXIT_SUCCESS;

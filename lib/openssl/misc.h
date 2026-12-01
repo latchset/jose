@@ -25,6 +25,11 @@
 
 #define KEYMAX 1024
 
+/* The most data that a cipher io gives to OpenSSL in one call. It is well
+ * above what the bulk AES code needs to engage, and small enough for the
+ * output of one call to sit on the stack. */
+#define CIPHER_CHUNK 4096
+
 #define containerof(ptr, type, member) \
     ((type *)((char *) ptr - offsetof(type, member)))
 
