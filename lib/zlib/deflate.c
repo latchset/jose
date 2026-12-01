@@ -29,6 +29,7 @@ typedef struct {
     jose_io_t io;
     jose_io_t *next;
     z_stream strm;
+    size_t ilen; /* Inflate only: the compressed bytes taken in so far. */
 } io_t;
 
 static bool
@@ -113,9 +114,15 @@ def_free(jose_io_t *io)
 static bool
 inf_feed(jose_io_t *io, const void *in, size_t len)
 {
-    if (len > MAX_COMPRESSED_SIZE) {
+    io_t *i = containerof(io, io_t, io);
+
+    /* The limit is on the compressed stream as a whole, not on one call.
+     * A caller may hand the stream over in pieces of any size, and the
+     * decryption ios pass it on a byte at a time. */
+    if (len > MAX_COMPRESSED_SIZE - i->ilen)
         return false;
-    }
+
+    i->ilen += len;
     return feed(io, in, len, inflate);
 }
 
