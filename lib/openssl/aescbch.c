@@ -117,8 +117,7 @@ alg_encr_sug(const jose_hook_alg_t *alg, jose_cfg_t *cfg, const json_t *cek)
     const char *type = NULL;
     size_t len = 0;
 
-    if (json_unpack((json_t *) cek, "{s?s,s?s}",
-                    "alg", &name, "kty", &type) < 0)
+    if (!opt_strs(cek, "alg", &name, "kty", &type, NULL))
         return NULL;
 
     if (name)
