@@ -490,6 +490,60 @@ test_io_malloc_state(void)
     free(taken);
 }
 
+/* A feed that cannot get the memory it needs fails, and leaves what has
+ * been collected up to then as it was, so that a later feed can still
+ * add to it. */
+static void
+test_io_malloc_grow_fails(void)
+{
+    void *buf = NULL;
+    void *was = NULL;
+    size_t len = 0;
+    jose_io_t *io = NULL;
+
+    assert(jose_set_alloc(test_malloc, test_realloc,
+                          test_free, test_calloc) == 0);
+    reset_alloc_stats();
+
+    io = jose_io_malloc(NULL, &buf, &len);
+    assert(io);
+
+    /* The first buffer cannot be had. */
+    alloc_stats.fail_malloc = 1;
+    alloc_stats.fail_realloc = 1;
+    assert(!io->feed(io, "abc", 3));
+    assert(buf == NULL);
+    assert(len == 0);
+
+    alloc_stats.fail_malloc = 0;
+    alloc_stats.fail_realloc = 0;
+    assert(io->feed(io, "abc", 3));
+    assert(len == 3);
+    assert(memcmp(buf, "abc", 3) == 0);
+    was = buf;
+
+    /* The buffer is full, and a larger one cannot be had. */
+    alloc_stats.fail_malloc = 1;
+    alloc_stats.fail_realloc = 1;
+    assert(!io->feed(io, "defgh", 5));
+    assert(buf == was);
+    assert(len == 3);
+    assert(memcmp(buf, "abc", 3) == 0);
+
+    alloc_stats.fail_malloc = 0;
+    alloc_stats.fail_realloc = 0;
+    assert(io->feed(io, "defgh", 5));
+    assert(len == 8);
+    assert(memcmp(buf, "abcdefgh", 8) == 0);
+
+    assert(io->done(io));
+    jose_io_decref(io);
+    assert(buf == NULL);
+    assert(len == 0);
+
+    jose_reset_alloc();
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -503,6 +557,7 @@ main(int argc, char *argv[])
     test_global_allocators_with_b64();
     test_io_malloc_wipes();
     test_io_malloc_state();
+    test_io_malloc_grow_fails();
     
     return EXIT_SUCCESS;
 }
