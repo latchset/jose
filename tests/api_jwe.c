@@ -235,6 +235,55 @@ test_enc_zip_feeds(const char *enc, size_t step)
     free(data);
 }
 
+/* The header that applies is put together from the protected header,
+ * the shared unprotected header and the header of the recipient.
+ * Decryption has to find "enc" and "alg" wherever they were put, through
+ * each of the ways into it. */
+static void
+test_dec_header_places(void)
+{
+    static const char *const places[] = { "protected", "unprotected" };
+    json_auto_t *jwk = json_pack("{s:s}", "alg", "A128KW");
+
+    assert(jwk);
+    assert(jose_jwk_gen(NULL, jwk));
+
+    for (size_t i = 0; i < sizeof(places) / sizeof(*places); i++) {
+        json_auto_t *jwe = NULL;
+        json_auto_t *cek = NULL;
+        jose_io_auto_t *o = NULL;
+        jose_io_auto_t *d = NULL;
+        jose_io_auto_t *b = NULL;
+        const char *ct = NULL;
+        void *buf = NULL;
+        char *pt = NULL;
+        size_t ctl = 0;
+        size_t len = 0;
+        size_t ptl = 0;
+
+        assert((jwe = json_pack("{s:{s:s}}", places[i], "enc", "A128GCM")));
+        assert(jose_jwe_enc(NULL, jwe, NULL, jwk, "foo", 4));
+        assert(json_object_get(jwe, places[i]));
+
+        assert(dec(jwe, jwk));
+
+        assert((cek = jose_jwe_dec_jwk(NULL, jwe, NULL, jwk)));
+        assert((pt = jose_jwe_dec_cek(NULL, jwe, cek, &ptl)));
+        assert(ptl == 4);
+        assert(memcmp(pt, "foo", 4) == 0);
+        free(pt);
+
+        assert(json_unpack(jwe, "{s:s%}", "ciphertext", &ct, &ctl) == 0);
+        assert((o = jose_io_malloc(NULL, &buf, &len)));
+        assert((d = jose_jwe_dec_io(NULL, jwe, NULL, jwk, o)));
+        assert((b = jose_b64_dec_io(d)));
+        assert(b->feed(b, ct, ctl));
+        assert(b->done(b));
+        assert(len == 4);
+        assert(memcmp(buf, "foo", 4) == 0);
+    }
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -355,6 +404,7 @@ main(int argc, char *argv[])
         zip[i].data = NULL;
     }
 
+    test_dec_header_places();
     test_dec_protected_object();
     test_dec_escaped_zip_limit();
 
