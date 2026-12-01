@@ -24,13 +24,19 @@
 #define JOSE_B64_DEC_BLK 3
 #define JOSE_B64_ENC_BLK 4
 
+/* How many blocks the ios convert at a time. It is also the most that
+ * they pass on per feed. For a JWE that sets the size of the pieces the
+ * cipher gets to decrypt, which need to be a few hundred bytes for the
+ * bulk AES code to be used. */
+#define JOSE_B64_IO_BLKS 256
+
 typedef struct {
     jose_io_t io;
     jose_io_t *next;
     size_t len;
     union {
-        uint8_t db[16 * JOSE_B64_DEC_BLK];
-        char    eb[16 * JOSE_B64_ENC_BLK];
+        uint8_t db[JOSE_B64_IO_BLKS * JOSE_B64_DEC_BLK];
+        char    eb[JOSE_B64_IO_BLKS * JOSE_B64_ENC_BLK];
     };
 } io_t;
 
