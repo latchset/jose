@@ -90,20 +90,8 @@ jcmd_jws_fmt(int argc, char *argv[])
     }
 
     if (opt.detached || opt.input) {
-        FILE *f = opt.detached ? opt.detached : opt.input;
-
-        for (int c = fgetc(f); c != EOF; c = fgetc(f)) {
-            uint8_t b = c;
-
-            if (!opt.detached && b == '.')
-                break;
-
-            if (!io->feed(io, &b, sizeof(b)))
-                return EXIT_FAILURE;
-        }
-
-        for (int c = 0; opt.detached && opt.input && c != EOF && c != '.'; )
-            c = fgetc(opt.input);
+        if (!jcmd_feed_data(io, opt.detached, opt.input))
+            return EXIT_FAILURE;
     } else {
         const char *pay = NULL;
         size_t payl = 0;
