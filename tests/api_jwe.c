@@ -270,6 +270,39 @@ test_dec_io_zip_limit(void)
     free(pt);
 }
 
+/* A compressed JWE can inflate to about a thousand times its size, so a
+ * ciphertext well within its limit says little about the plaintext.
+ * Decryption has to limit what it inflates as well. */
+static void
+test_dec_zip_inflated_limit(void)
+{
+    const size_t ptl = MAX_DECOMPRESSED_SIZE + 1;
+    json_auto_t *cek = json_pack("{s:s}", "alg", "A128GCM");
+    json_auto_t *fits = NULL;
+    json_auto_t *over = NULL;
+    uint8_t *pt = calloc(1, ptl);
+    void *out = NULL;
+    size_t outl = 0;
+
+    assert(pt);
+    assert(cek);
+    assert(jose_jwk_gen(NULL, cek));
+
+    assert((fits = enc_zip(cek, pt, ptl - 1)));
+    assert((over = enc_zip(cek, pt, ptl)));
+
+    assert((out = jose_jwe_dec_cek(NULL, fits, cek, &outl)));
+    assert(outl == ptl - 1);
+    assert(memcmp(out, pt, outl) == 0);
+    free(out);
+    assert(dec_io_cmp(fits, cek, 4096, pt, ptl - 1));
+
+    assert(!jose_jwe_dec_cek(NULL, over, cek, &outl));
+    assert(!dec_io_cmp(over, cek, 4096, pt, ptl));
+
+    free(pt);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -393,6 +426,7 @@ main(int argc, char *argv[])
     test_dec_protected_object();
     test_dec_escaped_zip_limit();
     test_dec_io_zip_limit();
+    test_dec_zip_inflated_limit();
 
     return EXIT_SUCCESS;
 }

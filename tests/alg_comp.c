@@ -147,6 +147,48 @@ test_limit_split(size_t step)
     free(str);
 }
 
+/* The inflated size has a limit of its own. Zeros compress about a
+ * thousand times, so the compressed size is nowhere near its limit here. */
+static void
+test_limit_inflated(size_t inputlen, bool expected)
+{
+    const jose_hook_alg_t *a = jose_hook_alg_find(JOSE_HOOK_ALG_KIND_COMP, "DEF");
+    jose_io_auto_t *b = NULL;
+    jose_io_auto_t *c = NULL;
+    jose_io_auto_t *d = NULL;
+    jose_io_auto_t *z = NULL;
+    void *buf1 = NULL;
+    void *buf2 = NULL;
+    size_t blen = 0;
+    size_t clen = 0;
+    uint8_t *str = calloc(1, inputlen);
+
+    assert(a);
+    assert(str);
+
+    b = jose_io_malloc(NULL, &buf1, &blen);
+    assert(b);
+    d = a->comp.def(a, NULL, b);
+    assert(d);
+    assert(d->feed(d, str, inputlen));
+    assert(d->done(d));
+    assert(blen < MAX_COMPRESSED_SIZE);
+
+    c = jose_io_malloc(NULL, &buf2, &clen);
+    assert(c);
+    z = a->comp.inf(a, NULL, c);
+    assert(z);
+
+    assert((z->feed(z, buf1, blen) && z->done(z)) == expected);
+    assert(clen <= MAX_DECOMPRESSED_SIZE);
+    if (expected) {
+        assert(clen == inputlen);
+        assert(memcmp(buf2, str, inputlen) == 0);
+    }
+
+    free(str);
+}
+
 static void
 test(const jose_hook_alg_t *a, bool iter,
      const uint8_t *i, size_t il)
@@ -235,6 +277,10 @@ main(int argc, char *argv[])
     test_limit_split(1);
     test_limit_split(4096);
     test_limit_split(100000);
+
+    test_limit_inflated(MAX_DECOMPRESSED_SIZE, true);
+    test_limit_inflated(MAX_DECOMPRESSED_SIZE + 1, false);
+    test_limit_inflated(4 * MAX_DECOMPRESSED_SIZE, false);
 
     return EXIT_SUCCESS;
 }
