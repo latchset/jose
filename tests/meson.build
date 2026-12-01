@@ -27,6 +27,7 @@ progs = [
   'api_jws',
   'api_jwe',
   'api_mem',
+  'assert_on',
 ]
 
 e = environment()
