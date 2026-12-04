@@ -93,6 +93,84 @@ jose_jwe_hdr(const json_t *jwe, const json_t *rcp)
     return json_incref(p);
 }
 
+/* Parse the protected header. It is the same for every recipient and for
+ * the content, so that one decryption has to do this only once; what the
+ * functions below need is then worked out from the result. */
+static json_t *
+prt_load(const json_t *jwe)
+{
+    json_t *p = json_object_get(jwe, "protected");
+    json_t *l = NULL;
+
+    if (!p)
+        return json_object();
+
+    /* A header given as an object is copied, as jose_jwe_hdr() does, so
+     * that nothing made from it shares a value with the caller's JWE. */
+    if (json_is_object(p))
+        return json_deep_copy(p);
+
+    if (!json_is_string(p))
+        return NULL;
+
+    l = jose_b64_dec_load(p);
+    if (json_is_object(l))
+        return l;
+
+    json_decref(l);
+    return NULL;
+}
+
+/* What jose_jwe_hdr() returns, from a protected header that has been
+ * parsed already. The result is for reading only: it shares its values
+ * with the headers it was made from. */
+static json_t *
+prt_hdr(const json_t *prt, const json_t *jwe, const json_t *rcp)
+{
+    json_t *s = json_object_get(jwe, "unprotected");
+    json_t *h = json_object_get(rcp, "header");
+    json_auto_t *p = NULL;
+
+    if (!s && !h)
+        return json_incref((json_t *) prt);
+
+    p = json_copy((json_t *) prt);
+    if (!p)
+        return NULL;
+
+    if (s && json_object_update_missing(p, s) == -1)
+        return NULL;
+
+    if (h && json_object_update_missing(p, h) == -1)
+        return NULL;
+
+    return json_incref(p);
+}
+
+/* Whether the protected header asks for a compression that we have. */
+static bool
+prt_zip(const json_t *prt)
+{
+    const char *z = NULL;
+
+    if (json_unpack((json_t *) prt, "{s:s}", "zip", &z) == -1)
+        return false;
+
+    return jose_hook_alg_find(JOSE_HOOK_ALG_KIND_COMP, z) != NULL;
+}
+
+static json_t *
+dec_jwk(jose_cfg_t *cfg, const json_t *jwe, const json_t *rcp,
+        const json_t *jwk, const json_t *prt);
+
+static void *
+dec_cek(jose_cfg_t *cfg, const json_t *jwe, const json_t *cek, size_t *ptl,
+        const json_t *prt);
+
+static jose_io_t *
+dec_cek_io(jose_cfg_t *cfg, const json_t *jwe, const json_t *cek,
+           jose_io_t *next, const json_t *prt);
+
 bool
 jose_jwe_enc(jose_cfg_t *cfg, json_t *jwe, json_t *rcp, const json_t *jwk,
              const void *pt, size_t ptl)
@@ -274,9 +352,12 @@ jose_io_t *
 jose_jwe_enc_cek_io(jose_cfg_t *cfg, json_t *jwe, const json_t *cek,
                     jose_io_t *next)
 {
+    const jose_hook_alg_t *comp = NULL;
     const jose_hook_alg_t *alg = NULL;
+    jose_io_auto_t *enc = NULL;
     const char *h = NULL;
     const char *k = NULL;
+    const char *z = NULL;
 
     if (json_unpack(jwe, "{s?{s?s}}", "unprotected", "enc", &h) < 0)
         return NULL;
@@ -333,6 +414,18 @@ jose_jwe_enc_cek_io(jose_cfg_t *cfg, json_t *jwe, const json_t *cek,
         return NULL;
     }
 
+    /* Look "zip" up once, in the header that is about to be protected,
+     * while that header is still a JSON object. */
+    if (json_unpack(jh, "{s:s}", "zip", &z) == 0) {
+        comp = jose_hook_alg_find(JOSE_HOOK_ALG_KIND_COMP, z);
+        if (!comp) {
+            jose_cfg_err(cfg, JOSE_CFG_ERR_ALG_NOTSUP,
+                         "Unsupported compression algorithm (%s)", z);
+            json_decref(jh);
+            return NULL;
+        }
+    }
+
     if (json_object_set_new(jwe, "protected", jh) < 0) {
         return NULL;
     }
@@ -340,38 +433,67 @@ jose_jwe_enc_cek_io(jose_cfg_t *cfg, json_t *jwe, const json_t *cek,
     if (!encode_protected(jwe))
         return NULL;
 
-    return alg->encr.enc(alg, cfg, jwe, cek, next);
+    enc = alg->encr.enc(alg, cfg, jwe, cek, next);
+    if (!enc || !comp)
+        return jose_io_incref(enc);
+
+    /* Compress in front of the cipher. The whole plaintext then forms a
+     * single DEFLATE stream, however many times the caller feeds it. */
+    return comp->comp.def(comp, cfg, enc);
 }
 
 void *
 jose_jwe_dec(jose_cfg_t *cfg, const json_t *jwe, const json_t *rcp,
              const json_t *jwk, size_t *ptl)
 {
+    json_auto_t *prt = NULL;
     json_auto_t *cek = NULL;
 
-    cek = jose_jwe_dec_jwk(cfg, jwe, rcp, jwk);
+    prt = prt_load(jwe);
+    if (!prt)
+        return NULL;
+
+    cek = dec_jwk(cfg, jwe, rcp, jwk, prt);
     if (!cek)
         return NULL;
 
-    return jose_jwe_dec_cek(cfg, jwe, cek, ptl);
+    return dec_cek(cfg, jwe, cek, ptl, prt);
 }
 
 jose_io_t *
 jose_jwe_dec_io(jose_cfg_t *cfg, const json_t *jwe, const json_t *rcp,
                 const json_t *jwk, jose_io_t *next)
 {
+    json_auto_t *prt = NULL;
     json_auto_t *cek = NULL;
 
-    cek = jose_jwe_dec_jwk(cfg, jwe, rcp, jwk);
+    prt = prt_load(jwe);
+    if (!prt)
+        return NULL;
+
+    cek = dec_jwk(cfg, jwe, rcp, jwk, prt);
     if (!cek)
         return NULL;
 
-    return jose_jwe_dec_cek_io(cfg, jwe, cek, next);
+    return dec_cek_io(cfg, jwe, cek, next, prt);
 }
 
 json_t *
 jose_jwe_dec_jwk(jose_cfg_t *cfg, const json_t *jwe, const json_t *rcp,
                  const json_t *jwk)
+{
+    json_auto_t *prt = NULL;
+
+    prt = prt_load(jwe);
+    if (!prt)
+        return NULL;
+
+    return dec_jwk(cfg, jwe, rcp, jwk, prt);
+}
+
+static json_t *
+dec_jwk(jose_cfg_t *cfg, const json_t *jwe, const json_t *rcp,
+        const json_t *jwk, const json_t *prt)
 {
     const jose_hook_alg_t *alg = NULL;
     const char *halg = NULL;
@@ -385,7 +507,7 @@ jose_jwe_dec_jwk(jose_cfg_t *cfg, const json_t *jwe, const json_t *rcp,
             jwk = json_object_get(jwk, "keys");
 
         for (size_t i = 0; i < json_array_size(jwk) && !cek; i++)
-            cek = jose_jwe_dec_jwk(cfg, jwe, rcp, json_array_get(jwk, i));
+            cek = dec_jwk(cfg, jwe, rcp, json_array_get(jwk, i), prt);
 
         return json_incref(cek);
     }
@@ -396,15 +518,15 @@ jose_jwe_dec_jwk(jose_cfg_t *cfg, const json_t *jwe, const json_t *rcp,
         rcps = json_object_get(jwe, "recipients");
         if (json_is_array(rcps)) {
             for (size_t i = 0; i < json_array_size(rcps) && !cek; i++)
-                cek = jose_jwe_dec_jwk(cfg, jwe, json_array_get(rcps, i), jwk);
+                cek = dec_jwk(cfg, jwe, json_array_get(rcps, i), jwk, prt);
         } else if (!rcps) {
-            cek = jose_jwe_dec_jwk(cfg, jwe, jwe, jwk);
+            cek = dec_jwk(cfg, jwe, jwe, jwk, prt);
         }
 
         return json_incref(cek);
     }
 
-    hdr = jose_jwe_hdr(jwe, rcp);
+    hdr = prt_hdr(prt, jwe, rcp);
     if (!hdr)
         return NULL;
 
@@ -442,6 +564,19 @@ void *
 jose_jwe_dec_cek(jose_cfg_t *cfg, const json_t *jwe, const json_t *cek,
                  size_t *ptl)
 {
+    json_auto_t *prt = NULL;
+
+    prt = prt_load(jwe);
+    if (!prt)
+        return NULL;
+
+    return dec_cek(cfg, jwe, cek, ptl, prt);
+}
+
+static void *
+dec_cek(jose_cfg_t *cfg, const json_t *jwe, const json_t *cek, size_t *ptl,
+        const json_t *prt)
+{
     jose_io_auto_t *d = NULL;
     jose_io_auto_t *i = NULL;
     jose_io_auto_t *o = NULL;
@@ -452,15 +587,14 @@ jose_jwe_dec_cek(jose_cfg_t *cfg, const json_t *jwe, const json_t *cek,
     if (json_unpack((json_t *) jwe, "{s:s%}", "ciphertext", &ct, &ctl) < 0)
         return NULL;
 
-    o = jose_io_malloc(cfg, &pt, ptl);
-    d = jose_jwe_dec_cek_io(cfg, jwe, cek, o);
-    i = jose_b64_dec_io(d);
-
     /* Here we make sure the ciphertext is not larger than our
      * compression limit. */
-    if (zip_in_protected_header((json_t*)jwe) && ctl > MAX_COMPRESSED_SIZE)
-        return false;
+    if (ctl > MAX_COMPRESSED_SIZE && prt_zip(prt))
+        return NULL;
 
+    o = jose_io_malloc(cfg, &pt, ptl);
+    d = dec_cek_io(cfg, jwe, cek, o, prt);
+    i = jose_b64_dec_io(d);
     if (!o || !d || !i || !i->feed(i, ct, ctl) || !i->done(i))
         return NULL;
 
@@ -471,18 +605,29 @@ jose_io_t *
 jose_jwe_dec_cek_io(jose_cfg_t *cfg, const json_t *jwe, const json_t *cek,
                     jose_io_t *next)
 {
+    json_auto_t *prt = NULL;
+
+    prt = prt_load(jwe);
+    if (!prt)
+        return NULL;
+
+    return dec_cek_io(cfg, jwe, cek, next, prt);
+}
+
+static jose_io_t *
+dec_cek_io(jose_cfg_t *cfg, const json_t *jwe, const json_t *cek,
+           jose_io_t *next, const json_t *prt)
+{
     const jose_hook_alg_t *alg = NULL;
     jose_io_auto_t *zip = NULL;
     json_auto_t *hdr = NULL;
-    json_auto_t *prt = NULL;
     const char *kalg = NULL;
     const char *halg = NULL;
     const char *hzip = NULL;
 
-    prt = jose_b64_dec_load(json_object_get(jwe, "protected"));
-    (void) json_unpack(prt, "{s:s}", "zip", &hzip);
+    (void) json_unpack((json_t *) prt, "{s:s}", "zip", &hzip);
 
-    hdr = jose_jwe_hdr(jwe, NULL);
+    hdr = prt_hdr(prt, jwe, NULL);
     if (!hdr)
         return NULL;
 
