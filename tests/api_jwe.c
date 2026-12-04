@@ -72,6 +72,126 @@ make_data(size_t len)
     return data;
 }
 
+/* Wrap the input in stored (uncompressed) DEFLATE blocks. This gives a
+ * valid raw DEFLATE stream of a known size without depending on how well
+ * the zlib in use happens to compress. */
+static size_t
+deflate_stored(const uint8_t *in, size_t len, uint8_t *out)
+{
+    size_t o = 0;
+
+    do {
+        size_t n = len > 0xffff ? 0xffff : len;
+
+        out[o++] = len == n;            /* BFINAL; BTYPE = 00 (stored) */
+        out[o++] = n & 0xff;            /* LEN */
+        out[o++] = n >> 8;
+        out[o++] = ~n & 0xff;           /* NLEN */
+        out[o++] = (~n >> 8) & 0xff;
+        memcpy(&out[o], in, n);
+
+        o += n;
+        in += n;
+        len -= n;
+    } while (len > 0);
+
+    return o;
+}
+
+/* A "protected" header given as a JSON object, rather than as a base64url
+ * string, still belongs to the JWE. Decryption must not release it. */
+static void
+test_dec_protected_object(void)
+{
+    static const char *const zip[] = { NULL, "DEF" };
+    json_auto_t *cek = json_pack("{s:s}", "alg", "A128GCM");
+
+    assert(cek);
+    assert(jose_jwk_gen(NULL, cek));
+
+    for (size_t i = 0; i < sizeof(zip) / sizeof(*zip); i++) {
+        json_auto_t *jwe = NULL;
+        json_t *prt = NULL;
+        size_t ptl = 0;
+
+        assert((jwe = json_pack("{s:{s:s,s:s},s:s,s:s,s:s}",
+                                "protected", "alg", "dir", "enc", "A128GCM",
+                                "iv", "AAAAAAAAAAAAAAAA",
+                                "ciphertext", "AAAA",
+                                "tag", "AAAAAAAAAAAAAAAAAAAAAA")));
+
+        /* Hold a reference of our own, so that a stray release shows up
+         * in the count instead of freeing the header under the JWE. */
+        assert((prt = json_incref(json_object_get(jwe, "protected"))));
+        if (zip[i])
+            assert(json_object_set_new(prt, "zip", json_string(zip[i])) == 0);
+        assert(prt->refcount == 2);
+
+        /* This is not a decryptable JWE; only the references matter. */
+        assert(!jose_jwe_dec_cek(NULL, jwe, cek, &ptl));
+        assert(prt->refcount == 2);
+
+        json_decref(prt);
+    }
+}
+
+/* JSON allows a member name to be written with escapes: "zip" names
+ * the member "zip". A header written that way selects compression like
+ * any other, so it must be held to the same compressed size limit. */
+static void
+test_dec_escaped_zip_limit(void)
+{
+    static const char hdr[] =
+        "{\"alg\":\"dir\",\"enc\":\"A128GCM\",\"z\\u0069p\":\"DEF\"}";
+    /* Incompressible, so that the ciphertext stays over the limit even if
+     * the encryption below compresses it once more. */
+    const size_t ptl = MAX_COMPRESSED_SIZE;
+    const jose_hook_alg_t *alg = NULL;
+    json_auto_t *cek = json_pack("{s:s}", "alg", "A128GCM");
+    json_auto_t *jwe = NULL;
+    jose_io_auto_t *e = NULL;
+    jose_io_auto_t *o = NULL;
+    const char *b64 = NULL;
+    uint8_t *pt = NULL;
+    uint8_t *zp = NULL;
+    void *ct = NULL;
+    size_t b64l = 0;
+    size_t outl = 0;
+    size_t ctl = 0;
+    size_t zpl = 0;
+
+    assert(cek);
+    assert(jose_jwk_gen(NULL, cek));
+
+    assert((pt = malloc(ptl)));
+    for (size_t i = 0; i < ptl; i++)
+        pt[i] = random() & 0xff;
+
+    assert((zp = malloc(ptl + (ptl / 0xffff + 1) * 5)));
+    zpl = deflate_stored(pt, ptl, zp);
+
+    /* Encrypt the compressed payload under the escaped header. This uses
+     * the algorithm hook directly, because jose_jwe_enc() would rewrite
+     * the header and with it the escape. */
+    assert((jwe = json_pack("{s:o}", "protected",
+                            jose_b64_enc(hdr, strlen(hdr)))));
+    assert((alg = jose_hook_alg_find(JOSE_HOOK_ALG_KIND_ENCR, "A128GCM")));
+    assert((o = jose_io_malloc(NULL, &ct, &ctl)));
+    assert((e = alg->encr.enc(alg, NULL, jwe, cek, o)));
+    assert(e->feed(e, zp, zpl));
+    assert(e->done(e));
+    assert(json_object_set_new(jwe, "ciphertext", jose_b64_enc(ct, ctl)) == 0);
+
+    /* The premise of the test: the ciphertext is over the limit. */
+    assert(json_unpack(jwe, "{s:s%}", "ciphertext", &b64, &b64l) == 0);
+    assert(b64l > MAX_COMPRESSED_SIZE);
+
+    assert(!jose_jwe_dec_cek(NULL, jwe, cek, &outl));
+
+    free(zp);
+    free(pt);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -191,5 +311,9 @@ main(int argc, char *argv[])
         free(zip[i].data);
         zip[i].data = NULL;
     }
+
+    test_dec_protected_object();
+    test_dec_escaped_zip_limit();
+
     return EXIT_SUCCESS;
 }

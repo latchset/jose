@@ -55,6 +55,13 @@ zero(void *mem, size_t len)
  * string: a "zip" key does not survive base64url encoding as the literal
  * substring "zip", so scanning the encoded form yields false negatives.
  *
+ * JSON also allows a key to be written with escapes ("zip" is the
+ * key "zip"), which the substring scan cannot see. Every escape starts
+ * with a backslash, so a header that contains one is always parsed in
+ * full. Skipping the parse there would let such a header bypass the
+ * checks that depend on this function while the decryption path, which
+ * does parse the header, still honours the "zip" it finds.
+ *
  * When "zip" is definitely absent, *no_zip is set to true and NULL is
  * returned without parsing. On decode error, *no_zip stays false and NULL
  * is returned (callers then treat it the same as a header with no zip). */
@@ -81,7 +88,7 @@ load_protected_check_zip(const json_t *prt, bool *no_zip)
         return NULL;
     }
 
-    if (memmem(buf, size, "zip", 3))
+    if (memmem(buf, size, "zip", 3) || memchr(buf, '\\', size))
         out = json_loadb((char *) buf, size, JSON_DECODE_ANY, NULL);
     else
         *no_zip = true;
@@ -113,6 +120,10 @@ handle_zip_enc(json_t *json, const void *in, size_t len, void **data, size_t *da
             return true;
         }
         prt = loaded;
+    } else {
+        /* prt is a borrowed reference that the automatic cleanup will
+         * release, so take a reference of our own to balance it. */
+        json_incref(prt);
     }
 
     /* Check if we have "zip" in the protected header. */
@@ -157,6 +168,10 @@ zip_in_protected_header(json_t *json)
             return false;
         }
         prt = loaded;
+    } else {
+        /* prt is a borrowed reference that the automatic cleanup will
+         * release, so take a reference of our own to balance it. */
+        json_incref(prt);
     }
 
     /* Check if we have "zip" in the protected header. */
