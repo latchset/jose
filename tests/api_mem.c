@@ -147,8 +147,10 @@ test_allocator_io_operations(void)
     const char *test_data = "Hello, world! This is test data for the custom allocator.";
     size_t data_len = strlen(test_data);
     
+    /* The buffer is allocated on the first feed. */
+    size_t malloc_calls = alloc_stats.malloc_calls;
     assert(io->feed(io, test_data, data_len));
-    assert(alloc_stats.realloc_calls > 0);
+    assert(alloc_stats.malloc_calls > malloc_calls);
     
     assert(io->done(io));
     
@@ -333,6 +335,161 @@ test_global_allocators_with_b64(void)
     
 }
 
+/* A second set of allocators, which remembers the size of every block so
+ * that the free hook can look at what is being given back. */
+#define TRACKED 32
+
+static struct {
+    void *ptr;
+    size_t size;
+} tracked[TRACKED];
+
+static size_t tracked_dirty;
+
+static void *
+tracking_malloc(size_t size)
+{
+    void *ptr = malloc(size);
+
+    for (size_t i = 0; ptr && i < TRACKED; i++) {
+        if (!tracked[i].ptr) {
+            tracked[i].ptr = ptr;
+            tracked[i].size = size;
+            return ptr;
+        }
+    }
+
+    assert(!ptr); /* The table is full. */
+    return NULL;
+}
+
+static void *
+tracking_calloc(size_t nmemb, size_t size)
+{
+    void *ptr = tracking_malloc(nmemb * size);
+
+    if (ptr)
+        memset(ptr, 0, nmemb * size);
+
+    return ptr;
+}
+
+static void *
+tracking_realloc(void *ptr, size_t size)
+{
+    /* A realloc that moves a block frees the old one unseen. */
+    assert(!"realloc called");
+    return NULL;
+}
+
+static void
+tracking_free(void *ptr)
+{
+    if (!ptr)
+        return;
+
+    for (size_t i = 0; i < TRACKED; i++) {
+        const uint8_t *b = ptr;
+
+        if (tracked[i].ptr != ptr)
+            continue;
+
+        for (size_t j = 0; j < tracked[i].size; j++) {
+            if (b[j] != 0) {
+                tracked_dirty++;
+                break;
+            }
+        }
+
+        tracked[i].ptr = NULL;
+        free(ptr);
+        return;
+    }
+
+    assert(!"freed a block that was not allocated");
+}
+
+/* The buffer of jose_io_malloc() tends to hold plaintext. Every block it
+ * gives back must be wiped first: the ones it outgrows as well as the
+ * last one. */
+static void
+test_io_malloc_wipes(void)
+{
+    uint8_t data[1000];
+    void *buf = NULL;
+    size_t len = 0;
+    jose_io_t *io = NULL;
+
+    memset(data, 0xa5, sizeof(data));
+    memset(tracked, 0, sizeof(tracked));
+    tracked_dirty = 0;
+
+    assert(jose_set_alloc(tracking_malloc, tracking_realloc,
+                          tracking_free, tracking_calloc) == 0);
+
+    io = jose_io_malloc(NULL, &buf, &len);
+    assert(io);
+
+    for (size_t off = 0, n = 0; off < sizeof(data); off += n) {
+        n = sizeof(data) - off < 7 ? sizeof(data) - off : 7;
+        assert(io->feed(io, &data[off], n));
+        assert(len == off + n);
+        assert(memcmp(buf, data, len) == 0);
+    }
+
+    assert(io->done(io));
+    jose_io_decref(io);
+
+    assert(buf == NULL);
+    assert(len == 0);
+    assert(tracked_dirty == 0);
+    for (size_t i = 0; i < TRACKED; i++)
+        assert(!tracked[i].ptr);
+
+    jose_reset_alloc();
+}
+
+/* The buffer pointer and the length are outputs: what they held before is
+ * not built upon. A buffer that the caller takes is left alone, and what
+ * is fed after that goes into a new one. */
+static void
+test_io_malloc_state(void)
+{
+    char junk[] = "junk";
+    void *buf = junk;
+    size_t len = 12345;
+    void *taken = NULL;
+    jose_io_t *io = NULL;
+
+    jose_reset_alloc();
+
+    io = jose_io_malloc(NULL, &buf, &len);
+    assert(io);
+    assert(buf == NULL);
+    assert(len == 0);
+
+    assert(io->feed(io, "abc", 3));
+    assert(len == 3);
+    assert(memcmp(buf, "abc", 3) == 0);
+
+    taken = jose_io_malloc_steal(&buf);
+    assert(taken);
+    assert(buf == NULL);
+
+    assert(io->feed(io, "de", 2));
+    assert(buf != NULL);
+    assert(buf != taken);
+    assert(len == 2);
+    assert(memcmp(buf, "de", 2) == 0);
+
+    jose_io_decref(io);
+    assert(buf == NULL);
+    assert(len == 0);
+
+    assert(memcmp(taken, "abc", 3) == 0);
+    free(taken);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -344,7 +501,8 @@ main(int argc, char *argv[])
     test_null_config();
     test_allocator_with_jws();
     test_global_allocators_with_b64();
-    
+    test_io_malloc_wipes();
+    test_io_malloc_state();
     
     return EXIT_SUCCESS;
 }
