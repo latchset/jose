@@ -62,3 +62,13 @@ add_entity(json_t *root, json_t *obj, const char *plural, ...);
 
 bool
 copy_val(const json_t *from, json_t *into, ...);
+
+/* Read string members that an object may or may not have. The arguments
+ * are pairs of a name and a const char ** to store the value in, ended by
+ * NULL. A member that is absent gives NULL. False if obj is not an object
+ * or if one of the members is there and is not a string.
+ *
+ * This is json_unpack(obj, "{s?s,...}", ...) without the cost of it, for
+ * the functions that are tried on every key in turn. */
+bool
+opt_strs(const json_t *obj, ...);
