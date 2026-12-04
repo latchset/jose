@@ -274,9 +274,12 @@ jose_io_t *
 jose_jwe_enc_cek_io(jose_cfg_t *cfg, json_t *jwe, const json_t *cek,
                     jose_io_t *next)
 {
+    const jose_hook_alg_t *comp = NULL;
     const jose_hook_alg_t *alg = NULL;
+    jose_io_auto_t *enc = NULL;
     const char *h = NULL;
     const char *k = NULL;
+    const char *z = NULL;
 
     if (json_unpack(jwe, "{s?{s?s}}", "unprotected", "enc", &h) < 0)
         return NULL;
@@ -333,6 +336,18 @@ jose_jwe_enc_cek_io(jose_cfg_t *cfg, json_t *jwe, const json_t *cek,
         return NULL;
     }
 
+    /* Look "zip" up once, in the header that is about to be protected,
+     * while that header is still a JSON object. */
+    if (json_unpack(jh, "{s:s}", "zip", &z) == 0) {
+        comp = jose_hook_alg_find(JOSE_HOOK_ALG_KIND_COMP, z);
+        if (!comp) {
+            jose_cfg_err(cfg, JOSE_CFG_ERR_ALG_NOTSUP,
+                         "Unsupported compression algorithm (%s)", z);
+            json_decref(jh);
+            return NULL;
+        }
+    }
+
     if (json_object_set_new(jwe, "protected", jh) < 0) {
         return NULL;
     }
@@ -340,7 +355,13 @@ jose_jwe_enc_cek_io(jose_cfg_t *cfg, json_t *jwe, const json_t *cek,
     if (!encode_protected(jwe))
         return NULL;
 
-    return alg->encr.enc(alg, cfg, jwe, cek, next);
+    enc = alg->encr.enc(alg, cfg, jwe, cek, next);
+    if (!enc || !comp)
+        return jose_io_incref(enc);
+
+    /* Compress in front of the cipher. The whole plaintext then forms a
+     * single DEFLATE stream, however many times the caller feeds it. */
+    return comp->comp.def(comp, cfg, enc);
 }
 
 void *
