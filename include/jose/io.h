@@ -119,13 +119,16 @@ jose_io_decref(jose_io_t *io);
  * Creates a new IO object which collects data into a dynamic buffer.
  *
  * The dynamic buffer is allocated into the \p buf pointer you provided and
- * the length of the buffer is stored in \p len. The pointer referenced by
- * \p buf must remain valid for the entire duration of the returned IO object.
+ * the length of the buffer is stored in \p len. Both are outputs: this
+ * function sets them to NULL and to zero, whatever they held before. The
+ * pointers referenced by \p buf and \p len must remain valid for the entire
+ * duration of the returned IO object.
  *
  * The default behavior is for the IO object to zero and free the buffer when
  * it is freed. This means that, by default, you own the buffer pointer but
  * the buffer itself is owned by the IO object. You can, however, steal the
- * buffer by setting the buffer pointer to NULL.
+ * buffer by setting the buffer pointer to NULL. Data written after that is
+ * collected into a new buffer.
  *
  * \see jose_io_malloc_steal()
  * \param cfg The configuration context (optional).
