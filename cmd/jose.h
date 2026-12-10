@@ -94,6 +94,7 @@ jcmd_opt_parse(int argc, char *argv[], const jcmd_cfg_t *cfgs, void *arg,
 jcmd_set_t jcmd_opt_io_set_input; /* Takes jcmd_opt_io_t* */
 jcmd_set_t jcmd_opt_set_ifile;    /* Takes FILE** */
 jcmd_set_t jcmd_opt_set_ofile;    /* Takes FILE** */
+jcmd_set_t jcmd_opt_set_secret_ofile; /* Takes FILE**, mode 0600 */
 jcmd_set_t jcmd_opt_set_jsons;    /* Takes json_t** */
 jcmd_set_t jcmd_opt_set_json;     /* Takes json_t** */
 jcmd_set_t jcmd_opt_set_jwkt;     /* Takes json_t** */
