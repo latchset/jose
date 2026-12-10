@@ -60,6 +60,7 @@ test "`jose jwe dec -i $prfx.13.jweg -k $prfx.13.3.jwk`" = "`cat $prfx.13.pt`"
 # NOTE: the plaintext is streamed before the tag is checked, so the
 # exit status is the oracle, not the output.
 t="`mktemp -d`"
+trap 'rm -rf "$t"' EXIT
 jose fmt -j $prfx.10.jwef -q "AAAAAAAAAAAAAAAAAAAAAA" -s tag -U -o $t/tampered.jwef
 # NOTE: a negated pipeline is exempt from sh -e, so the expected
 # failure is enforced with an explicit exit rather than a leading "!".
@@ -83,12 +84,13 @@ rm -rf $t
 prfx="${CVE_2023_50967}/cve-2023-50967"
 ! test "$(jose jwe dec -i $prfx.jwe -k $prfx.jwk)"
 
-# The AAD fed to the cipher is the decoded "aad" value, not the
-# protected header bytes: a JWE whose "aad" differs in length from
-# its protected header must round-trip, and a tampered "aad" must
-# fail the tag.
+# The AAD fed to the cipher is the base64url ASCII of the "aad"
+# member as stored, not the protected header bytes and not the decoded
+# value: a JWE whose "aad" differs in length from its protected header
+# must round-trip, and a tampered "aad" must fail the tag.
 t="`mktemp -d`"
-echo -n aad-length-check > $t/pt
+trap 'rm -rf "$t"' EXIT
+printf 'aad-length-check' > $t/pt
 jose jwk gen -i '{"alg":"A128GCM"}' -o $t/k.jwk
 echo '{"alg":"A128GCM","aad":"short"}' > $t/short-tpl.jwe
 jose jwe enc -i $t/short-tpl.jwe -I $t/pt -k $t/k.jwk -o $t/short.jwe
