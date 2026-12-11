@@ -1,0 +1,67 @@
+#!/bin/sh -ex
+
+tmpdir=`mktemp -d 2>/dev/null || mktemp -d -t jose`
+
+onexit() {
+    rm -rf $tmpdir
+}
+
+trap onexit EXIT
+
+# Skip if no KEM algorithms are available
+if ! jose alg -k kem | grep -q ML-KEM; then
+    echo "No ML-KEM algorithms available, skipping"
+    exit 77
+fi
+
+for ALG in ML-KEM-512 ML-KEM-768 ML-KEM-1024; do
+    jose jwk gen -i "{\"alg\":\"$ALG\"}" -o $tmpdir/kem.jwk
+    jose jwk pub -i $tmpdir/kem.jwk -o $tmpdir/kem_pub.jwk
+
+    # Encapsulate
+    jose jwk encap -i $tmpdir/kem_pub.jwk -o $tmpdir/enc.json
+    CT=$(jose fmt -j $tmpdir/enc.json -Og ct -Su-)
+    SS1=$(jose fmt -j $tmpdir/enc.json -Og ss -Og k -Su-)
+
+    # Decapsulate with private key
+    jose jwk decap -i $tmpdir/kem.jwk -c "$CT" -o $tmpdir/dec.json
+    SS2=$(jose fmt -j $tmpdir/dec.json -Og k -Su-)
+
+    # Shared secrets must match
+    test "$SS1" = "$SS2"
+
+    # Decap with public-only key must fail. A leading "!" would be
+    # exempt from sh -e, so enforce the expected failure explicitly.
+    jose jwk decap -i $tmpdir/kem_pub.jwk -c "$CT" && exit 1
+
+    # Inline JSON input must work (the documented "-i JSON" form)
+    jose jwk decap -i "`cat $tmpdir/kem.jwk`" -c "$CT" -o $tmpdir/dec3.json
+    test "$(jose fmt -j $tmpdir/dec3.json -Og k -Su-)" = "$SS1"
+
+    # Decap with wrong key should produce different shared secret
+    jose jwk gen -i "{\"alg\":\"$ALG\"}" -o $tmpdir/kem2.jwk
+    jose jwk decap -i $tmpdir/kem2.jwk -c "$CT" -o $tmpdir/dec2.json
+    SS3=$(jose fmt -j $tmpdir/dec2.json -Og k -Su-)
+    test "$SS1" != "$SS3"
+done
+
+# The output carries the shared secret, so a file written with -o
+# must be private to its owner whatever the umask, and an existing
+# readable file must be narrowed before the secret goes into it.
+# Outputs that are not regular files are left alone.
+(
+    umask 022
+    jose jwk decap -i $tmpdir/kem.jwk -c "$CT" -o $tmpdir/mode.out
+    test "`ls -ln $tmpdir/mode.out | cut -c1-10`" = "-rw-------"
+    : > $tmpdir/old.out
+    chmod 644 $tmpdir/old.out
+    jose jwk decap -i $tmpdir/kem.jwk -c "$CT" -o $tmpdir/old.out
+    test "`ls -ln $tmpdir/old.out | cut -c1-10`" = "-rw-------"
+    test -s $tmpdir/old.out
+    jose jwk decap -i $tmpdir/kem.jwk -c "$CT" -o /dev/null
+)
+
+# Decap should fail with non-KEM key
+jose jwk gen -i '{"alg":"ES256"}' -o $tmpdir/ec.jwk
+jose jwk decap -i $tmpdir/ec.jwk -c "AAAA" && exit 1
+exit 0

@@ -22,6 +22,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <ctype.h>
+#include <fcntl.h>
 
 #define MAXBUFLEN 1024
 #define RQARG required_argument
@@ -279,6 +280,48 @@ jcmd_opt_set_ofile(const jcmd_cfg_t *cfg, void *vopt, const char *arg)
         *file = stdout;
     else
         *file = fopen(arg, "w");
+    return *file;
+}
+
+bool
+jcmd_opt_set_secret_ofile(const jcmd_cfg_t *cfg, void *vopt, const char *arg)
+{
+    FILE **file = vopt;
+    struct stat st = {};
+    int fd = -1;
+
+    jcmd_file_cleanup(file);
+    if (strcmp("-", arg) == 0) {
+        *file = stdout;
+        return true;
+    }
+
+    /* Create the file private to its owner rather than narrowing the
+     * mode after fopen() created it under the umask. An existing
+     * regular file is narrowed before anything is written, and one
+     * that cannot be narrowed is refused. Other file types (a pipe,
+     * a terminal) are left alone: changing a device's mode would be
+     * a side effect on the system, not on the output. */
+    fd = open(arg, O_WRONLY | O_CREAT, 0600);
+    if (fd < 0)
+        return false;
+
+    /* Narrow an existing regular file before truncating it: opening
+     * with O_TRUNC would destroy the contents even when the file
+     * then turns out to be one we refuse to write, such as a
+     * foreign-owned file whose mode we cannot change. */
+    if (fstat(fd, &st) < 0 ||
+        (S_ISREG(st.st_mode) &&
+         (((st.st_mode & 077) && fchmod(fd, 0600) < 0) ||
+          ftruncate(fd, 0) < 0))) {
+        close(fd);
+        return false;
+    }
+
+    *file = fdopen(fd, "w");
+    if (!*file)
+        close(fd);
+
     return *file;
 }
 
