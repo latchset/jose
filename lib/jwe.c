@@ -598,6 +598,14 @@ dec_cek(jose_cfg_t *cfg, const json_t *jwe, const json_t *cek, size_t *ptl,
     if (!o || !d || !i || !i->feed(i, ct, ctl) || !i->done(i))
         return NULL;
 
+    /* An empty plaintext leaves no buffer behind, because nothing was
+     * ever written to one. Returning NULL for it would report a failure,
+     * so return an allocation of its own. */
+    if (!pt) {
+        *ptl = 0;
+        return jose_calloc(1, 1);
+    }
+
     return jose_io_malloc_steal(&pt);
 }
 

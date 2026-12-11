@@ -284,6 +284,35 @@ test_dec_header_places(void)
     }
 }
 
+/* An empty plaintext is a plaintext like any other. Decrypting it has to
+ * succeed, and to say so by returning something other than NULL. */
+static void
+test_dec_empty(void)
+{
+    static const char *const encs[] = { "A128GCM", "A128CBC-HS256" };
+
+    for (size_t i = 0; i < sizeof(encs) / sizeof(*encs); i++) {
+        json_auto_t *jwk = json_pack("{s:s}", "alg", "A128KW");
+        json_auto_t *jwe = NULL;
+        size_t ptl = 12345;
+        char *pt = NULL;
+
+        assert(jwk);
+        assert(jose_jwk_gen(NULL, jwk));
+        assert((jwe = json_pack("{s:{s:s}}", "protected", "enc", encs[i])));
+        assert(jose_jwe_enc(NULL, jwe, NULL, jwk, "", 0));
+
+        assert((pt = jose_jwe_dec(NULL, jwe, NULL, jwk, &ptl)));
+        assert(ptl == 0);
+        free(pt);
+
+        /* It is still authenticated. */
+        assert(json_object_set_new(jwe, "tag",
+                                   json_string("AAAAAAAAAAAAAAAAAAAAAA")) == 0);
+        assert(!jose_jwe_dec(NULL, jwe, NULL, jwk, &ptl));
+    }
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -415,6 +444,8 @@ main(int argc, char *argv[])
         for (size_t j = 0; j < sizeof(steps) / sizeof(*steps); j++)
             test_enc_zip_feeds(encs[i], steps[j]);
     }
+
+    test_dec_empty();
 
     return EXIT_SUCCESS;
 }
