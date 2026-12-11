@@ -20,7 +20,11 @@
 #include <jose/jws.h>
 #include <jose/jwe.h>
 
+/* The most compressed data that the inflater takes in, and the most that
+ * it gives out. The second is ten times the first, which leaves room for
+ * any payload that is worth compressing. */
 #define MAX_COMPRESSED_SIZE (256*1024)
+#define MAX_DECOMPRESSED_SIZE (10 * MAX_COMPRESSED_SIZE)
 
 typedef enum {
     JOSE_HOOK_JWK_KIND_NONE = 0,
