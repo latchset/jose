@@ -192,6 +192,52 @@ test_dec_escaped_zip_limit(void)
     free(pt);
 }
 
+/* Encrypt with "zip", feeding the plaintext in pieces of the given size
+ * (0 for all of it at once). However the input is split, the result must
+ * have been compressed and must decrypt to the same plaintext. */
+static void
+test_enc_zip_feeds(const char *enc, size_t step)
+{
+    const size_t len = 10000;
+    json_auto_t *jwk = json_pack("{s:s}", "alg", "A128KW");
+    json_auto_t *jwe = NULL;
+    jose_io_auto_t *i = NULL;
+    jose_io_auto_t *o = NULL;
+    char *data = make_data(len);
+    void *ct = NULL;
+    char *pt = NULL;
+    size_t ctl = 0;
+    size_t ptl = 0;
+
+    assert(jwk);
+    assert(jose_jwk_gen(NULL, jwk));
+    assert((jwe = json_pack("{s:{s:s,s:s}}", "protected",
+                            "enc", enc, "zip", "DEF")));
+
+    assert((o = jose_io_malloc(NULL, &ct, &ctl)));
+    assert((i = jose_jwe_enc_io(NULL, jwe, NULL, jwk, o)));
+
+    for (size_t off = 0, n = 0; off < len; off += n) {
+        n = step > 0 && step < len - off ? step : len - off;
+        assert(i->feed(i, &data[off], n));
+        assert(i->feed(i, data, 0)); /* An empty feed changes nothing. */
+    }
+
+    assert(i->done(i));
+    /* Holds because make_data() emits 26-symbol data, which DEFLATE
+     * compresses well below 100%. See make_data() before changing
+     * it to true-random. */
+    assert(ctl < len);
+    assert(json_object_set_new(jwe, "ciphertext", jose_b64_enc(ct, ctl)) == 0);
+
+    assert((pt = jose_jwe_dec(NULL, jwe, NULL, jwk, &ptl)));
+    assert(ptl == len);
+    assert(memcmp(pt, data, len) == 0);
+
+    free(pt);
+    free(data);
+}
+
 /* An empty plaintext is a plaintext like any other. Decrypting it has to
  * succeed, and to say so by returning something other than NULL. */
 static void
@@ -343,6 +389,15 @@ main(int argc, char *argv[])
 
     test_dec_protected_object();
     test_dec_escaped_zip_limit();
+
+    static const char *const encs[] = { "A128GCM", "A128CBC-HS256" };
+    static const size_t steps[] = { 0, 1, 7, 4096 };
+
+    for (size_t i = 0; i < sizeof(encs) / sizeof(*encs); i++) {
+        for (size_t j = 0; j < sizeof(steps) / sizeof(*steps); j++)
+            test_enc_zip_feeds(encs[i], steps[j]);
+    }
+
     test_dec_empty();
 
     return EXIT_SUCCESS;

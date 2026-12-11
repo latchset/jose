@@ -84,6 +84,10 @@ test_long_string(size_t inputlen) {
     /* Test decompression now */
     c = jose_io_malloc(NULL, &buf2, &clen);
     assert(b);
+    /* Release the deflate io from the first half of the test. Its
+     * next io (b, the collector) survives this release because the
+     * test holds its own reference in b, so buf1 stays valid below. */
+    jose_io_auto(&z);
     z = a->comp.inf(a, NULL, c);
     assert(z);
 
@@ -134,6 +138,10 @@ test(const jose_hook_alg_t *a, bool iter,
     c = jose_io_malloc(NULL, &buf2, &clen);
     assert(b);
 
+    /* Release the deflate io from the first half of the test. Its
+     * next io (b, the collector) survives this release because the
+     * test holds its own reference in b, so buf1 stays valid below. */
+    jose_io_auto(&z);
     z = a->comp.inf(a, NULL, c);
     assert(z);
 
