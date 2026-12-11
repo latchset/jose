@@ -192,6 +192,98 @@ test_dec_escaped_zip_limit(void)
     free(pt);
 }
 
+/* Encrypt with "zip", feeding the plaintext in pieces of the given size
+ * (0 for all of it at once). However the input is split, the result must
+ * have been compressed and must decrypt to the same plaintext. */
+static void
+test_enc_zip_feeds(const char *enc, size_t step)
+{
+    const size_t len = 10000;
+    json_auto_t *jwk = json_pack("{s:s}", "alg", "A128KW");
+    json_auto_t *jwe = NULL;
+    jose_io_auto_t *i = NULL;
+    jose_io_auto_t *o = NULL;
+    char *data = make_data(len);
+    void *ct = NULL;
+    char *pt = NULL;
+    size_t ctl = 0;
+    size_t ptl = 0;
+
+    assert(jwk);
+    assert(jose_jwk_gen(NULL, jwk));
+    assert((jwe = json_pack("{s:{s:s,s:s}}", "protected",
+                            "enc", enc, "zip", "DEF")));
+
+    assert((o = jose_io_malloc(NULL, &ct, &ctl)));
+    assert((i = jose_jwe_enc_io(NULL, jwe, NULL, jwk, o)));
+
+    for (size_t off = 0, n = 0; off < len; off += n) {
+        n = step > 0 && step < len - off ? step : len - off;
+        assert(i->feed(i, &data[off], n));
+        assert(i->feed(i, data, 0)); /* An empty feed changes nothing. */
+    }
+
+    assert(i->done(i));
+    assert(ctl < len);
+    assert(json_object_set_new(jwe, "ciphertext", jose_b64_enc(ct, ctl)) == 0);
+
+    assert((pt = jose_jwe_dec(NULL, jwe, NULL, jwk, &ptl)));
+    assert(ptl == len);
+    assert(memcmp(pt, data, len) == 0);
+
+    free(pt);
+    free(data);
+}
+
+/* The header that applies is put together from the protected header,
+ * the shared unprotected header and the header of the recipient.
+ * Decryption has to find "enc" and "alg" wherever they were put, through
+ * each of the ways into it. */
+static void
+test_dec_header_places(void)
+{
+    static const char *const places[] = { "protected", "unprotected" };
+    json_auto_t *jwk = json_pack("{s:s}", "alg", "A128KW");
+
+    assert(jwk);
+    assert(jose_jwk_gen(NULL, jwk));
+
+    for (size_t i = 0; i < sizeof(places) / sizeof(*places); i++) {
+        json_auto_t *jwe = NULL;
+        json_auto_t *cek = NULL;
+        jose_io_auto_t *o = NULL;
+        jose_io_auto_t *d = NULL;
+        jose_io_auto_t *b = NULL;
+        const char *ct = NULL;
+        void *buf = NULL;
+        char *pt = NULL;
+        size_t ctl = 0;
+        size_t len = 0;
+        size_t ptl = 0;
+
+        assert((jwe = json_pack("{s:{s:s}}", places[i], "enc", "A128GCM")));
+        assert(jose_jwe_enc(NULL, jwe, NULL, jwk, "foo", 4));
+        assert(json_object_get(jwe, places[i]));
+
+        assert(dec(jwe, jwk));
+
+        assert((cek = jose_jwe_dec_jwk(NULL, jwe, NULL, jwk)));
+        assert((pt = jose_jwe_dec_cek(NULL, jwe, cek, &ptl)));
+        assert(ptl == 4);
+        assert(memcmp(pt, "foo", 4) == 0);
+        free(pt);
+
+        assert(json_unpack(jwe, "{s:s%}", "ciphertext", &ct, &ctl) == 0);
+        assert((o = jose_io_malloc(NULL, &buf, &len)));
+        assert((d = jose_jwe_dec_io(NULL, jwe, NULL, jwk, o)));
+        assert((b = jose_b64_dec_io(d)));
+        assert(b->feed(b, ct, ctl));
+        assert(b->done(b));
+        assert(len == 4);
+        assert(memcmp(buf, "foo", 4) == 0);
+    }
+}
+
 /* An empty plaintext is a plaintext like any other. Decrypting it has to
  * succeed, and to say so by returning something other than NULL. */
 static void
@@ -341,8 +433,18 @@ main(int argc, char *argv[])
         zip[i].data = NULL;
     }
 
+    test_dec_header_places();
     test_dec_protected_object();
     test_dec_escaped_zip_limit();
+
+    static const char *const encs[] = { "A128GCM", "A128CBC-HS256" };
+    static const size_t steps[] = { 0, 1, 7, 4096 };
+
+    for (size_t i = 0; i < sizeof(encs) / sizeof(*encs); i++) {
+        for (size_t j = 0; j < sizeof(steps) / sizeof(*steps); j++)
+            test_enc_zip_feeds(encs[i], steps[j]);
+    }
+
     test_dec_empty();
 
     return EXIT_SUCCESS;

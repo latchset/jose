@@ -28,6 +28,7 @@ static struct {
     size_t free_calls;
     size_t total_allocated;
     size_t total_freed;
+    size_t live;
     int fail_malloc;
     int fail_realloc;
 } alloc_stats = {0};
@@ -43,6 +44,7 @@ test_malloc(size_t size)
     void *ptr = malloc(size);
     if (ptr) {
         alloc_stats.total_allocated += size;
+        alloc_stats.live++;
     }
     return ptr;
 }
@@ -55,7 +57,10 @@ test_realloc(void *ptr, size_t size)
     if (alloc_stats.fail_realloc)
         return NULL;
     
-    return realloc(ptr, size);
+    void *out = realloc(ptr, size);
+    if (out && !ptr)
+        alloc_stats.live++;
+    return out;
 }
 
 static void
@@ -64,6 +69,7 @@ test_free(void *ptr)
     alloc_stats.free_calls++;
     
     if (ptr) {
+        alloc_stats.live--;
         free(ptr);
     }
 }
@@ -79,6 +85,7 @@ test_calloc(size_t nmemb, size_t size)
     void *ptr = calloc(nmemb, size);
     if (ptr) {
         alloc_stats.total_allocated += nmemb * size;
+        alloc_stats.live++;
     }
     return ptr;
 }
@@ -360,6 +367,46 @@ test_global_allocators_with_b64(void)
     
 }
 
+/* Encrypting in several feeds must hand back every block it allocated
+ * once the chain is released, with and without compression. */
+static void
+test_jwe_enc_releases_memory(bool zip)
+{
+    int ret = jose_set_alloc(test_malloc, test_realloc, test_free, test_calloc);
+    assert(ret == 0);
+
+    reset_alloc_stats();
+
+    {
+        json_auto_t *jwk = json_pack("{s:s}", "alg", "A128KW");
+        json_auto_t *jwe = json_object();
+        jose_io_auto_t *i = NULL;
+        jose_io_auto_t *o = NULL;
+        void *ct = NULL;
+        size_t ctl = 0;
+
+        assert(jwk && jwe);
+        assert(jose_jwk_gen(NULL, jwk));
+        if (zip)
+            assert(json_object_set_new(jwe, "protected",
+                                       json_pack("{s:s}", "zip", "DEF")) == 0);
+
+        assert((o = jose_io_malloc(NULL, &ct, &ctl)));
+        assert((i = jose_jwe_enc_io(NULL, jwe, NULL, jwk, o)));
+
+        for (size_t j = 0; j < 64; j++)
+            assert(i->feed(i, "x", 1));
+
+        assert(i->done(i));
+        assert(ctl > 0);
+        assert(alloc_stats.live > 0);
+    }
+
+    assert(alloc_stats.live == 0);
+
+    jose_reset_alloc();
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -372,6 +419,8 @@ main(int argc, char *argv[])
     test_null_config();
     test_allocator_with_jws();
     test_global_allocators_with_b64();
+    test_jwe_enc_releases_memory(false);
+    test_jwe_enc_releases_memory(true);
     
     
     return EXIT_SUCCESS;
