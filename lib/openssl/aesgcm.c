@@ -18,7 +18,6 @@
 #include "misc.h"
 #include <jose/b64.h>
 #include "../hooks.h"
-#include "../misc.h"
 
 #include <openssl/rand.h>
 
@@ -104,22 +103,21 @@ static bool
 enc_feed(jose_io_t *io, const void *in, size_t len)
 {
     io_t *i = containerof(io, io_t, io);
-    int l = 0;
+    uint8_t ct[CIPHER_CHUNK + EVP_MAX_BLOCK_LENGTH];
+    const uint8_t *pt = in;
 
-    uint8_t *pt = NULL;
-    size_t ptlen = 0;
+    while (len > 0) {
+        const size_t n = len > CIPHER_CHUNK ? CIPHER_CHUNK : len;
+        int l = 0;
 
-    if (!handle_zip_enc(i->json, in, len, (void**)&pt, &ptlen))
-        return false;
-
-    for (size_t j = 0; j < ptlen; j++) {
-        uint8_t ct[EVP_CIPHER_CTX_block_size(i->cctx) + 1];
-
-        if (EVP_EncryptUpdate(i->cctx, ct, &l, &pt[j], 1) <= 0)
+        if (EVP_EncryptUpdate(i->cctx, ct, &l, pt, n) <= 0)
             return false;
 
         if (!i->next->feed(i->next, ct, l))
             return false;
+
+        pt += n;
+        len -= n;
     }
 
     return true;
@@ -153,23 +151,31 @@ static bool
 dec_feed(jose_io_t *io, const void *in, size_t len)
 {
     io_t *i = containerof(io, io_t, io);
-    uint8_t pt[EVP_CIPHER_CTX_block_size(i->cctx) + 1];
+    uint8_t pt[CIPHER_CHUNK + EVP_MAX_BLOCK_LENGTH];
+    /* The first piece is the largest, so this is all of pt that is used. */
+    const size_t ptl = (len > CIPHER_CHUNK ? CIPHER_CHUNK : len)
+                     + EVP_MAX_BLOCK_LENGTH;
     const uint8_t *ct = in;
     bool ret = false;
-    int l = 0;
 
-    for (size_t j = 0; j < len; j++) {
-        if (EVP_DecryptUpdate(i->cctx, pt, &l, &ct[j], 1) <= 0)
+    while (len > 0) {
+        const size_t n = len > CIPHER_CHUNK ? CIPHER_CHUNK : len;
+        int l = 0;
+
+        if (EVP_DecryptUpdate(i->cctx, pt, &l, ct, n) <= 0)
             goto egress;
 
         if (!i->next->feed(i->next, pt, l))
             goto egress;
+
+        ct += n;
+        len -= n;
     }
 
     ret = true;
 
 egress:
-    OPENSSL_cleanse(pt, sizeof(pt));
+    OPENSSL_cleanse(pt, ptl);
     return ret;
 }
 

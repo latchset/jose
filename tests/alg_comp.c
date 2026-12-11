@@ -84,6 +84,7 @@ test_long_string(size_t inputlen) {
     /* Test decompression now */
     c = jose_io_malloc(NULL, &buf2, &clen);
     assert(b);
+    jose_io_auto(&z);
     z = a->comp.inf(a, NULL, c);
     assert(z);
 
@@ -134,6 +135,7 @@ test(const jose_hook_alg_t *a, bool iter,
     c = jose_io_malloc(NULL, &buf2, &clen);
     assert(b);
 
+    jose_io_auto(&z);
     z = a->comp.inf(a, NULL, c);
     assert(z);
 
