@@ -72,6 +72,55 @@ make_data(size_t len)
     return data;
 }
 
+/* "p2c" is an iteration count, so it has to be positive. A value that is
+ * not must be refused as it stands. Read as an int instead, a value below
+ * INT_MIN turns into some positive count: 2^32 below the right one gives
+ * the right one again, and a little below INT_MIN gives two billion. */
+static void
+test_dec_pbes2_p2c(void)
+{
+    json_int_t bad[] = {
+        0, /* Set below: the right count, less 2^32. */
+        0, -1, -32768, INT64_C(-4294967296), INT64_C(-2147483649)
+    };
+    json_auto_t *pwd = json_string("correct horse battery staple");
+    json_auto_t *jwe = json_object();
+    json_auto_t *prt = NULL;
+    json_auto_t *cek = NULL;
+    json_int_t p2c = 0;
+    json_t *hdr = NULL;
+
+    assert(pwd);
+    assert(jwe);
+    assert(jose_jwe_enc(NULL, jwe, NULL, pwd, "foo", 4));
+
+    /* jose_jwe_enc() writes "p2c" to the protected header as well, and
+     * that one is the one read. Leave only the unprotected one, which can
+     * be changed freely: unwrapping the key authenticates no header. */
+    assert((prt = jose_b64_dec_load(json_object_get(jwe, "protected"))));
+    assert(json_object_del(prt, "p2c") == 0);
+    assert(json_object_set_new(jwe, "protected", jose_b64_enc_dump(prt)) == 0);
+
+    assert((hdr = json_object_get(jwe, "header")));
+    assert(json_unpack(hdr, "{s:I}", "p2c", &p2c) == 0);
+    assert(p2c > 0);
+
+    assert((cek = jose_jwe_dec_jwk(NULL, jwe, NULL, pwd)));
+
+    /* The premise of the test: this "p2c" is the one that counts. */
+    assert(json_object_set_new(hdr, "p2c", json_integer(p2c + 1)) == 0);
+    json_decref(cek);
+    assert(!(cek = jose_jwe_dec_jwk(NULL, jwe, NULL, pwd)));
+
+    bad[0] = p2c - INT64_C(4294967296);
+    for (size_t i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
+        json_auto_t *tmp = NULL;
+
+        assert(json_object_set_new(hdr, "p2c", json_integer(bad[i])) == 0);
+        assert(!(tmp = jose_jwe_dec_jwk(NULL, jwe, NULL, pwd)));
+    }
+}
+
 /* Wrap the input in stored (uncompressed) DEFLATE blocks. This gives a
  * valid raw DEFLATE stream of a known size without depending on how well
  * the zlib in use happens to compress. */
@@ -341,6 +390,7 @@ main(int argc, char *argv[])
         zip[i].data = NULL;
     }
 
+    test_dec_pbes2_p2c();
     test_dec_protected_object();
     test_dec_escaped_zip_limit();
     test_dec_empty();
