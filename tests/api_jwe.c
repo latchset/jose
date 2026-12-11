@@ -72,6 +72,28 @@ make_data(size_t len)
     return data;
 }
 
+/* An algorithm is worked out from the key when the header names none.
+ * A key whose "alg" or "kty" is there but is not a string says nothing
+ * that can be used, and must not be given an algorithm. */
+static void
+test_enc_key_members(void)
+{
+    static const char *const names[] = { "alg", "kty" };
+
+    for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
+        json_auto_t *jwk = json_pack("{s:s,s:i}", "kty", "oct", "bytes", 16);
+        json_auto_t *good = json_object();
+        json_auto_t *bad = json_object();
+
+        assert(jwk);
+        assert(jose_jwk_gen(NULL, jwk));
+        assert(jose_jwe_enc(NULL, good, NULL, jwk, "foo", 4));
+
+        assert(json_object_set_new(jwk, names[i], json_integer(5)) == 0);
+        assert(!jose_jwe_enc(NULL, bad, NULL, jwk, "foo", 4));
+    }
+}
+
 /* Wrap the input in stored (uncompressed) DEFLATE blocks. This gives a
  * valid raw DEFLATE stream of a known size without depending on how well
  * the zlib in use happens to compress. */
@@ -341,6 +363,7 @@ main(int argc, char *argv[])
         zip[i].data = NULL;
     }
 
+    test_enc_key_members();
     test_dec_protected_object();
     test_dec_escaped_zip_limit();
     test_dec_empty();
