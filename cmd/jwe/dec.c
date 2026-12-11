@@ -136,7 +136,10 @@ jcmd_jwe_dec(int argc, char *argv[])
     jcmd_opt_auto_t opt = { .io.fields = jcmd_jwe_fields };
     jose_io_auto_t *dec = NULL;
     jose_io_auto_t *out = NULL;
+    jose_io_auto_t *buf = NULL;
     json_auto_t *cek = NULL;
+    void *pt = NULL;
+    size_t ptl = 0;
 
     if (!jcmd_opt_parse(argc, argv, cfgs, &opt, prefix))
         return EXIT_FAILURE;
@@ -161,7 +164,15 @@ jcmd_jwe_dec(int argc, char *argv[])
     if (!out)
         return EXIT_FAILURE;
 
-    dec = jose_jwe_dec_cek_io(NULL, opt.io.obj, cek, out);
+    /* The JWE is authenticated by the last step of decryption, after all
+     * of the plaintext has come out. Collect the plaintext here and write
+     * it only once that step has succeeded, so that a JWE which fails it
+     * gives out nothing. */
+    buf = jose_io_malloc(NULL, &pt, &ptl);
+    if (!buf)
+        return EXIT_FAILURE;
+
+    dec = jose_jwe_dec_cek_io(NULL, opt.io.obj, cek, buf);
     if (!dec)
         return EXIT_FAILURE;
 
@@ -211,6 +222,15 @@ jcmd_jwe_dec(int argc, char *argv[])
     }
 
     if (!dec->done(dec))
+        return EXIT_FAILURE;
+
+    /* An empty plaintext is authenticated and has nothing to write.
+     * file_feed() would pass that buffer to fwrite(), and a null buffer
+     * with a zero length is undefined. */
+    if (ptl == 0)
+        return EXIT_SUCCESS;
+
+    if (!out->feed(out, pt, ptl) || !out->done(out))
         return EXIT_FAILURE;
 
     return EXIT_SUCCESS;

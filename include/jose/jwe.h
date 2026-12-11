@@ -333,6 +333,9 @@ jose_jwe_dec(jose_cfg_t *cfg, const json_t *jwe, const json_t *rcp,
  * This function is a thin wrapper around the jose_jwe_dec_jwk() and
  * jose_jwe_dec_cek_io() functions, removing the complexity of managing the CEK.
  *
+ * As with jose_jwe_dec_cek_io(), \p next is given the plaintext before the
+ * JWE has been authenticated. See there for what that asks of \p next.
+ *
  * \see jose_jwe_dec_jwk()
  * \see jose_jwe_dec_cek_io()
  * \param cfg  The configuration context (optional).
@@ -422,6 +425,15 @@ jose_jwe_dec_cek(jose_cfg_t *cfg, const json_t *jwe, const json_t *cek,
  * until \ref jose_io_t.done() returns. This means it is incredibly important
  * to check this return value and it is also important to be careful with the
  * plaintext emitted until this check is performed.
+ *
+ * To be exact: \p next is fed the plaintext as it is decrypted, which is
+ * before the JWE has been authenticated, and its \ref jose_io_t.done() is
+ * called only once the JWE has been. If authentication fails, \p next has
+ * by then been given plaintext made from a ciphertext that somebody
+ * altered. A \p next that cannot take such data back has to keep what it
+ * is fed to one side, and use it only from its own \ref jose_io_t.done().
+ * The IO object from jose_io_malloc() does this, and wipes the plaintext if
+ * it is freed without the buffer having been taken.
  *
  * Compressed plaintext will be internally decompressed if the "zip" property
  * is appropriately defined.
