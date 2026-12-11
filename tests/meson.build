@@ -15,6 +15,8 @@ scripts = [
   'jose-jwe-fmt',
   'jose-jwe-dec',
   'jose-jwe-enc',
+  'jose-jwk-encap',
+  'jose-jwk-decap',
 ]
 
 progs = [
@@ -23,10 +25,12 @@ progs = [
   'alg_encr',
   'alg_wrap',
   'alg_comp',
+  'alg_kem',
   'api_b64',
   'api_jws',
   'api_jwe',
   'api_mem',
+  'assert_on',
 ]
 
 e = environment()
@@ -35,8 +39,13 @@ e.set('VECTORS', meson.current_source_dir() + '/vectors')
 e.set('CVE_2023_50967', meson.current_source_dir() + '/cve-2023-50967')
 
 
+# The test programs check their results with assert(), so it has to stay
+# enabled however the rest of the project is built: b_ndebug=false covers
+# the meson option, and -UNDEBUG covers a -DNDEBUG that comes in through
+# CFLAGS. tests/issue-75 does the same.
 foreach p: progs
-  exe = executable(p, p + '.c', dependencies: libjose_dep)
+  exe = executable(p, p + '.c', dependencies: libjose_dep,
+                   override_options: ['b_ndebug=false'], c_args: ['-UNDEBUG'])
   if p == 'api_b64'
     to = 1800
   else
