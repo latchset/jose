@@ -224,6 +224,9 @@ test_enc_zip_feeds(const char *enc, size_t step)
     }
 
     assert(i->done(i));
+    /* Holds because make_data() emits 26-symbol data, which DEFLATE
+     * compresses well below 100%. See make_data() before changing
+     * it to true-random. */
     assert(ctl < len);
     assert(json_object_set_new(jwe, "ciphertext", jose_b64_enc(ct, ctl)) == 0);
 
