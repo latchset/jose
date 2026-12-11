@@ -59,6 +59,8 @@ jcmd_b64_dec(int argc, char *argv[])
     jcmd_b64_opt_auto_t opt = {};
     jose_io_auto_t *b64 = NULL;
     jose_io_auto_t *out = NULL;
+    uint8_t buf[JCMD_CHUNK];
+    size_t len = 0;
 
     if (!jcmd_opt_parse(argc, argv, cfgs, &opt, prefix))
         return EXIT_FAILURE;
@@ -76,15 +78,21 @@ jcmd_b64_dec(int argc, char *argv[])
     if (!b64)
         return EXIT_FAILURE;
 
-    for (int c = fgetc(opt.input); c != EOF; c = fgetc(opt.input)) {
-        uint8_t b = c;
+    while ((len = fread(buf, 1, sizeof(buf), opt.input)) > 0) {
+        size_t keep = 0;
 
-        if (isspace(c))
-            continue;
+        /* Drop the white space, and pass on the rest of the block. */
+        for (size_t i = 0; i < len; i++) {
+            if (!isspace(buf[i]))
+                buf[keep++] = buf[i];
+        }
 
-        if (!b64->feed(b64, &b, sizeof(b)))
+        if (keep > 0 && !b64->feed(b64, buf, keep))
             return EXIT_FAILURE;
     }
+
+    if (ferror(opt.input))
+        return EXIT_FAILURE;
 
     if (!b64->done(b64))
         return EXIT_FAILURE;

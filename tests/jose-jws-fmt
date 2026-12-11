@@ -1,5 +1,11 @@
 #!/bin/sh -ex
 
+# True if two files hold the same bytes. cmp(1) is not installed
+# everywhere that the tests run.
+same() {
+    test "`cksum < $1`" = "`cksum < $2`"
+}
+
 for f in $VECTORS/*.jwsc; do
     cmpct=`cat $f`
     flat=`echo $f | sed 's|jwsc|jwsf|'`
@@ -18,3 +24,22 @@ for f in $VECTORS/*.jwsc; do
     [ `jose jws fmt -i $f -c` = $cmpct ]
     [ `jose jws fmt -i $f | jose jws fmt -i- -c` = $cmpct ]
 done
+
+# A payload larger than the command reads at a time, and not a multiple of
+# it: from JSON to compact and back, then detached and attached again.
+tmpdir=`mktemp -d 2>/dev/null || mktemp -d -t jose`
+trap 'rm -rf $tmpdir' EXIT
+
+head -c 10001 /dev/urandom > $tmpdir/big
+jose jwk gen -i '{"alg":"HS256"}' -o $tmpdir/jwk
+jose jws sig -I $tmpdir/big -k $tmpdir/jwk -o $tmpdir/json
+
+jose jws fmt -i $tmpdir/json -c -o $tmpdir/compact
+jose jws fmt -i $tmpdir/compact -o $tmpdir/again
+jose jws fmt -i $tmpdir/again -o $tmpdir/bare -O $tmpdir/pay
+same $tmpdir/big $tmpdir/pay
+jose jws fmt -i $tmpdir/bare -I $tmpdir/pay -c -o $tmpdir/compact2
+same $tmpdir/compact $tmpdir/compact2
+
+jose jws ver -i $tmpdir/compact2 -k $tmpdir/jwk -O $tmpdir/out
+same $tmpdir/big $tmpdir/out
