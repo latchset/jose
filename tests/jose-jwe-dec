@@ -67,8 +67,10 @@ test "`jose jwe dec -i $prfx.9.jwec  -k $prfx.9.jwk`"    = "`cat $prfx.9.pt`"
 test "`jose jwe dec -i $prfx.9.jwef  -k $prfx.9.jwk`"    = "`cat $prfx.9.pt`"
 test "`jose jwe dec -i $prfx.9.jweg  -k $prfx.9.jwk`"    = "`cat $prfx.9.pt`"
 
-test "`jose jwe dec -i $prfx.10.jwef -k $prfx.10.jwk`"   = "`cat $prfx.10.pt`"
-test "`jose jwe dec -i $prfx.10.jweg -k $prfx.10.jwk`"   = "`cat $prfx.10.pt`"
+pt="`jose jwe dec -i $prfx.10.jwef -k $prfx.10.jwk`"
+test "$pt" = "`cat $prfx.10.pt`"
+pt="`jose jwe dec -i $prfx.10.jweg -k $prfx.10.jwk`"
+test "$pt" = "`cat $prfx.10.pt`"
 
 test "`jose jwe dec -i $prfx.11.jwef -k $prfx.11.jwk`"   = "`cat $prfx.11.pt`"
 test "`jose jwe dec -i $prfx.11.jweg -k $prfx.11.jwk`"   = "`cat $prfx.11.pt`"
@@ -80,7 +82,38 @@ test "`jose jwe dec -i $prfx.13.jweg -k $prfx.13.1.jwk`" = "`cat $prfx.13.pt`"
 test "`jose jwe dec -i $prfx.13.jweg -k $prfx.13.2.jwk`" = "`cat $prfx.13.pt`"
 test "`jose jwe dec -i $prfx.13.jweg -k $prfx.13.3.jwk`" = "`cat $prfx.13.pt`"
 
+# Decryption must fail when the authentication tag does not verify.
+# NOTE: the plaintext is streamed before the tag is checked, so the
+# exit status is the oracle, not the output.
+t="`mktemp -d`"
+trap 'rm -rf "$t"' EXIT
+jose fmt -j $prfx.10.jwef -q "AAAAAAAAAAAAAAAAAAAAAA" -s tag -U -o $t/tampered.jwef
+# NOTE: a negated pipeline is exempt from sh -e, so the expected
+# failure is enforced with an explicit exit rather than a leading "!".
+jose jwe dec -i $t/tampered.jwef -k $prfx.10.jwk && exit 1
+rm -rf $t
+
 # CVE-2023-50967 - test originally from https://github.com/P3ngu1nW/CVE_Request/blob/main/latch-jose.md
 # This test is expected to fail quickly on patched systems.
 prfx="${CVE_2023_50967}/cve-2023-50967"
 ! test "$(jose jwe dec -i $prfx.jwe -k $prfx.jwk)"
+
+# The AAD fed to the cipher is the base64url ASCII of the "aad"
+# member as stored, not the protected header bytes and not the decoded
+# value: a JWE whose "aad" differs in length from its protected header
+# must round-trip, and a tampered "aad" must fail the tag.
+t="`mktemp -d`"
+trap 'rm -rf "$t"' EXIT
+printf 'aad-length-check' > $t/pt
+jose jwk gen -i '{"alg":"A128GCM"}' -o $t/k.jwk
+echo '{"alg":"A128GCM","aad":"short"}' > $t/short-tpl.jwe
+jose jwe enc -i $t/short-tpl.jwe -I $t/pt -k $t/k.jwk -o $t/short.jwe
+test "`jose jwe dec -i $t/short.jwe -k $t/k.jwk`" = "`cat $t/pt`"
+echo '{"alg":"A128GCM","aad":"this-aad-is-much-longer-than-the-protected-header-will-ever-be"}' > $t/long-tpl.jwe
+jose jwe enc -i $t/long-tpl.jwe -I $t/pt -k $t/k.jwk -o $t/long.jwe
+test "`jose jwe dec -i $t/long.jwe -k $t/k.jwk`" = "`cat $t/pt`"
+jose fmt -j $t/short.jwe -q 'a-different-length' -s aad -U -o $t/tampered.jwe
+# NOTE: a negated pipeline is exempt from sh -e, so the expected
+# failure is enforced with an explicit exit rather than a leading "!".
+jose jwe dec -i $t/tampered.jwe -k $t/k.jwk && exit 1
+rm -rf $t
