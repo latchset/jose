@@ -378,7 +378,10 @@ tracking_malloc(size_t size)
 {
     void *ptr = malloc(size);
 
-    for (size_t i = 0; ptr && i < TRACKED; i++) {
+    if (!ptr)
+        return NULL;
+
+    for (size_t i = 0; i < TRACKED; i++) {
         if (!tracked[i].ptr) {
             tracked[i].ptr = ptr;
             tracked[i].size = size;
@@ -386,14 +389,18 @@ tracking_malloc(size_t size)
         }
     }
 
-    assert(!ptr); /* The table is full. */
+    free(ptr);
+    assert(!"tracking table full");
     return NULL;
 }
 
 static void *
 tracking_calloc(size_t nmemb, size_t size)
 {
-    void *ptr = tracking_malloc(nmemb * size);
+    void *ptr = NULL;
+
+    assert(nmemb == 0 || size <= SIZE_MAX / nmemb);
+    ptr = tracking_malloc(nmemb * size);
 
     if (ptr)
         memset(ptr, 0, nmemb * size);
@@ -514,7 +521,7 @@ test_io_malloc_state(void)
     assert(len == 0);
 
     assert(memcmp(taken, "abc", 3) == 0);
-    free(taken);
+    jose_free(taken);
 }
 
 /* A feed that cannot get the memory it needs fails, and leaves what has

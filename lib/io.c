@@ -92,6 +92,7 @@ malloc_feed(jose_io_t *io, const void *in, size_t len)
         i->own = NULL;
         i->use = 0;
         i->cap = 0;
+        *i->len = 0;
     }
 
     if (len > SIZE_MAX - i->use)
