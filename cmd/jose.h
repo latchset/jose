@@ -109,6 +109,9 @@ jcmd_opt_key_cleanup(jcmd_opt_io_t *io);
 json_t *
 jcmd_compact_field(FILE *file);
 
+/* How much the commands read at a time. */
+#define JCMD_CHUNK 4096
+
 /* Feeds an io all that is left of a file, a block at a time. */
 bool
 jcmd_feed_file(jose_io_t *io, FILE *file);

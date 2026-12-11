@@ -59,7 +59,7 @@ jcmd_b64_dec(int argc, char *argv[])
     jcmd_b64_opt_auto_t opt = {};
     jose_io_auto_t *b64 = NULL;
     jose_io_auto_t *out = NULL;
-    uint8_t buf[4096];
+    uint8_t buf[JCMD_CHUNK];
     size_t len = 0;
 
     if (!jcmd_opt_parse(argc, argv, cfgs, &opt, prefix))
@@ -90,6 +90,9 @@ jcmd_b64_dec(int argc, char *argv[])
         if (keep > 0 && !b64->feed(b64, buf, keep))
             return EXIT_FAILURE;
     }
+
+    if (ferror(opt.input))
+        return EXIT_FAILURE;
 
     if (!b64->done(b64))
         return EXIT_FAILURE;

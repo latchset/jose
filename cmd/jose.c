@@ -429,7 +429,7 @@ error:
 bool
 jcmd_feed_file(jose_io_t *io, FILE *file)
 {
-    uint8_t buf[4096];
+    uint8_t buf[JCMD_CHUNK];
     size_t len = 0;
 
     while ((len = fread(buf, 1, sizeof(buf), file)) > 0) {
@@ -437,7 +437,7 @@ jcmd_feed_file(jose_io_t *io, FILE *file)
             return false;
     }
 
-    return true;
+    return !ferror(file);
 }
 
 /* Reads one field of a compact serialization and the '.' after it, giving
@@ -447,7 +447,7 @@ jcmd_feed_file(jose_io_t *io, FILE *file)
 static bool
 feed_field(jose_io_t *io, FILE *file)
 {
-    uint8_t buf[4096];
+    uint8_t buf[JCMD_CHUNK];
     size_t len = 0;
 
     for (int c = getc(file); c != EOF && c != '.'; c = getc(file)) {
@@ -460,6 +460,9 @@ feed_field(jose_io_t *io, FILE *file)
 
         len = 0;
     }
+
+    if (ferror(file))
+        return false;
 
     return !io || len == 0 || io->feed(io, buf, len);
 }
