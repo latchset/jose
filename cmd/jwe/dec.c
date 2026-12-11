@@ -224,6 +224,12 @@ jcmd_jwe_dec(int argc, char *argv[])
     if (!dec->done(dec))
         return EXIT_FAILURE;
 
+    /* An empty plaintext is authenticated and has nothing to write.
+     * file_feed() would pass that buffer to fwrite(), and a null buffer
+     * with a zero length is undefined. */
+    if (ptl == 0)
+        return EXIT_SUCCESS;
+
     if (!out->feed(out, pt, ptl) || !out->done(out))
         return EXIT_FAILURE;
 
