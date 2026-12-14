@@ -29,7 +29,25 @@ typedef struct {
     jose_io_t io;
     jose_io_t *next;
     z_stream strm;
+    size_t ilen; /* Inflate only: the compressed bytes taken in so far. */
+    size_t olen; /* Inflate only: the bytes inflated so far. */
 } io_t;
+
+/* Pass output on to the next io. The inflater counts what it produces:
+ * DEFLATE can expand its input about a thousand times, so the limit on
+ * the compressed size does not bound the memory that the output takes. */
+static bool
+emit(io_t *i, typeof(deflate) *func, const uint8_t *buf, size_t len)
+{
+    if (func == inflate) {
+        if (len > MAX_DECOMPRESSED_SIZE - i->olen)
+            return false;
+
+        i->olen += len;
+    }
+
+    return i->next->feed(i->next, buf, len);
+}
 
 static bool
 feed(jose_io_t *io, const void *in, size_t len, typeof(deflate) *func)
@@ -49,7 +67,7 @@ feed(jose_io_t *io, const void *in, size_t len, typeof(deflate) *func)
         case Z_STREAM_END: /* fallthrough */
         case Z_BUF_ERROR:  /* fallthrough */
         case Z_OK:
-            if (i->next->feed(i->next, buf, SIZE - i->strm.avail_out))
+            if (emit(i, func, buf, SIZE - i->strm.avail_out))
                 break;
             /* fallthrough */
         default:
@@ -79,7 +97,7 @@ done(jose_io_t *io, typeof(deflate) *func)
         case Z_STREAM_END: /* fallthrough */
         case Z_BUF_ERROR:  /* fallthrough */
         case Z_OK:
-            if (i->next->feed(i->next, buf, SIZE - i->strm.avail_out))
+            if (emit(i, func, buf, SIZE - i->strm.avail_out))
                 break;
             /* fallthrough */
         default:
@@ -113,9 +131,15 @@ def_free(jose_io_t *io)
 static bool
 inf_feed(jose_io_t *io, const void *in, size_t len)
 {
-    if (len > MAX_COMPRESSED_SIZE) {
+    io_t *i = containerof(io, io_t, io);
+
+    /* The limit is on the compressed stream as a whole, not on one call.
+     * A caller may hand the stream over in pieces of any size, and the
+     * decryption ios pass it on a byte at a time. */
+    if (len > MAX_COMPRESSED_SIZE - i->ilen)
         return false;
-    }
+
+    i->ilen += len;
     return feed(io, in, len, inflate);
 }
 
