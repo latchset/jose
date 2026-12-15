@@ -579,8 +579,7 @@ test_io_malloc_grow_fails(void)
     jose_reset_alloc();
 }
 
-/* A zero-length feed is not an error, and needs no buffer: the file io
- * takes one without passing a null pointer to fwrite(). */
+/* A zero-length feed is not an error, and needs no buffer. */
 static void
 test_io_file_zero_feed(void)
 {
@@ -601,7 +600,20 @@ test_io_file_zero_feed(void)
     io = jose_io_file(NULL, file);
     assert(io);
 
+    /* The return value alone cannot say whether fwrite() was handed the
+     * NULL buffer: glibc takes one with a zero length in its stride,
+     * and ASan, UBSan and _FORTIFY_SOURCE stay quiet about it too. What
+     * it does pin is that a zero-length feed succeeds. So the stream
+     * state is checked as well: no error, nothing written. */
     assert(io->feed(io, NULL, 0));
+    assert(!ferror(file));
+    assert(ftell(file) == 0);
+
+    /* And the stream still takes a feed afterwards. */
+    assert(io->feed(io, "x", 1));
+    assert(!ferror(file));
+    assert(ftell(file) == 1);
+
     assert(io->done(io));
 
     jose_io_decref(io);
