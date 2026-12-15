@@ -29,7 +29,11 @@ typedef struct {
 } jcmd_opt_t;
 
 static const char *prefix =
-"jose jwe dec -i JWE [-I CT] -k JWK [-p] [-O PT]\n\n" SUMMARY;
+"jose jwe dec -i JWE [-I CT] -k JWK [-p] [-O PT]\n\n"
+SUMMARY ".\n\n"
+"The plaintext is held in memory until the JWE has been authenticated;\n"
+"the output file is created (or truncated) up front, and receives no\n"
+"plaintext until the input verifies.";
 
 static const jcmd_doc_t doc_password[] = {
     { .doc="Prompt for a decryption password, if necessary" },
@@ -136,7 +140,10 @@ jcmd_jwe_dec(int argc, char *argv[])
     jcmd_opt_auto_t opt = { .io.fields = jcmd_jwe_fields };
     jose_io_auto_t *dec = NULL;
     jose_io_auto_t *out = NULL;
+    jose_io_auto_t *buf = NULL;
     json_auto_t *cek = NULL;
+    void *pt = NULL;
+    size_t ptl = 0;
 
     if (!jcmd_opt_parse(argc, argv, cfgs, &opt, prefix))
         return EXIT_FAILURE;
@@ -161,7 +168,15 @@ jcmd_jwe_dec(int argc, char *argv[])
     if (!out)
         return EXIT_FAILURE;
 
-    dec = jose_jwe_dec_cek_io(NULL, opt.io.obj, cek, out);
+    /* The JWE is authenticated by the last step of decryption, after all
+     * of the plaintext has come out. Collect the plaintext here and write
+     * it only once that step has succeeded, so that a JWE which fails it
+     * gives out nothing. */
+    buf = jose_io_malloc(NULL, &pt, &ptl);
+    if (!buf)
+        return EXIT_FAILURE;
+
+    dec = jose_jwe_dec_cek_io(NULL, opt.io.obj, cek, buf);
     if (!dec)
         return EXIT_FAILURE;
 
@@ -177,20 +192,8 @@ jcmd_jwe_dec(int argc, char *argv[])
     }
 
     if (opt.io.detached || opt.io.input) {
-        FILE *f = opt.io.detached ? opt.io.detached : opt.io.input;
-
-        for (int c = fgetc(f); c != EOF; c = fgetc(f)) {
-            uint8_t b = c;
-
-            if (!opt.io.detached && b == '.')
-                break;
-
-            if (!dec->feed(dec, &b, sizeof(b)))
-                return EXIT_FAILURE;
-        }
-
-        for (int c = 0; opt.io.detached && opt.io.input && c != EOF && c != '.'; )
-            c = fgetc(opt.io.input);
+        if (!jcmd_feed_data(dec, opt.io.detached, opt.io.input))
+            return EXIT_FAILURE;
     } else {
         const char *ct = NULL;
         size_t ctl = 0;
@@ -211,6 +214,15 @@ jcmd_jwe_dec(int argc, char *argv[])
     }
 
     if (!dec->done(dec))
+        return EXIT_FAILURE;
+
+    /* An empty plaintext is authenticated and has nothing to write.
+     * file_feed() would pass that buffer to fwrite(), and a null buffer
+     * with a zero length is undefined. */
+    if (ptl == 0)
+        return EXIT_SUCCESS;
+
+    if (!out->feed(out, pt, ptl) || !out->done(out))
         return EXIT_FAILURE;
 
     return EXIT_SUCCESS;

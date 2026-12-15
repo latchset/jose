@@ -1,5 +1,31 @@
 #!/bin/sh -ex
 
+# RFC 7516, Appendix A. The result is assigned before it is compared, so
+# that a decryption that fails stops the test whatever it printed.
+prfx=$VECTORS/rfc7516_A
+
+if jose alg | grep -q OAEP; then
+    pt="`jose jwe dec -i $prfx.1.jwec -k $prfx.1.jwk`"
+    test "$pt" = "`cat $prfx.1.pt`"
+fi
+
+pt="`jose jwe dec -i $prfx.2.jwec -k $prfx.2.jwk`"
+test "$pt" = "`cat $prfx.2.pt`"
+
+pt="`jose jwe dec -i $prfx.3.jwec -k $prfx.3.jwk`"
+test "$pt" = "`cat $prfx.3.pt`"
+
+# A.4 has two recipients: the keys of A.2 and of A.3. A.5 has the second.
+pt="`jose jwe dec -i $prfx.4.jweg -k $prfx.2.jwk`"
+test "$pt" = "`cat $prfx.2.pt`"
+pt="`jose jwe dec -i $prfx.4.jweg -k $prfx.3.jwk`"
+test "$pt" = "`cat $prfx.3.pt`"
+pt="`jose jwe dec -i $prfx.5.jwef -k $prfx.3.jwk`"
+test "$pt" = "`cat $prfx.3.pt`"
+if jose jwe dec -i $prfx.5.jwef -k $prfx.2.jwk; then
+    exit 1
+fi
+
 prfx=$VECTORS/rfc7520_5
 
 test "`jose jwe dec -i $prfx.1.jwec  -k $prfx.1.jwk`"    = "`cat $prfx.1.pt`"
@@ -65,6 +91,69 @@ jose fmt -j $prfx.10.jwef -q "AAAAAAAAAAAAAAAAAAAAAA" -s tag -U -o $t/tampered.j
 # NOTE: a negated pipeline is exempt from sh -e, so the expected
 # failure is enforced with an explicit exit rather than a leading "!".
 jose jwe dec -i $t/tampered.jwef -k $prfx.10.jwk && exit 1
+rm -rf $t
+# Stdin compact decryption with trailing whitespace.
+# Trailing whitespace (e.g. the newline echo appends) must not cause
+# decryption to fail.
+tmpdir=`mktemp -d 2>/dev/null || mktemp -d -t jose`
+onexit() { rm -rf $tmpdir; }
+trap onexit EXIT
+
+jwk=$tmpdir/jwk
+jose jwk gen -i '{"alg":"A256GCM"}' -o $jwk
+key=`cat $jwk`
+jwe=`printf 'test stdin' | jose jwe enc -I- -k $jwk -c`
+
+# Baseline: clean stdin, no trailing data
+test "`printf '%s' "$jwe" | jose jwe dec -i- -k $jwk`" = "test stdin"
+
+# Trailing newline from echo
+test "`echo "$jwe" | jose jwe dec -i- -k $jwk`" = "test stdin"
+
+# Trailing CRLF
+test "`printf '%s\r\n' "$jwe" | jose jwe dec -i- -k $jwk`" = "test stdin"
+
+# A compact file ending in a newline works too
+printf '%s\n' "$jwe" > $tmpdir/compact.jwe
+test "`jose jwe dec -i $tmpdir/compact.jwe -k $jwk`" = "test stdin"
+
+# Key and JWE concatenated on stdin (clevis pattern)
+test "`printf '%s' "${key}${jwe}" | jose jwe dec -k- -i-`" = "test stdin"
+
+# Same with trailing newline
+test "`echo "${key}${jwe}" | jose jwe dec -k- -i-`" = "test stdin"
+
+# Negative: appended valid base64url chars must still fail
+! printf '%sAAAA' "$jwe" | jose jwe dec -i- -k $jwk 2>/dev/null
+
+# Negative: garbage in the middle of a compact field must still fail
+bad=`printf '%s' "$jwe" | sed 's/^\(.\{10\}\)/\1!!!!/'`
+! printf '%s' "$bad" | jose jwe dec -i- -k $jwk 2>/dev/null
+
+# Negative: garbage right before a '.' separator must still fail
+bad=`printf '%s' "$jwe" | sed 's/^\([^.]*\)/\1!!!!/'`
+! printf '%s' "$bad" | jose jwe dec -i- -k $jwk 2>/dev/null
+
+# A JWE that fails authentication must give out no plaintext, although
+# all of it has been decrypted by the time the tag is checked.
+t="`mktemp -d`"
+for v in 7 8; do
+    jose fmt -j $prfx.$v.jwef -q "AAAAAAAAAAAAAAAAAAAAAA" -s tag -U -o $t/bad.jwe
+    if jose jwe dec -i $t/bad.jwe -k $prfx.$v.jwk -O $t/pt; then
+        exit 1
+    fi
+    test ! -s $t/pt
+done
+rm -rf $t
+
+# An empty plaintext is a plaintext like any other: it round-trips, and
+# the command writes nothing to the output and still succeeds.
+t="`mktemp -d`"
+printf '' > $t/empty
+jose jwk gen -i '{"alg":"A128GCM"}' -o $t/k.jwk
+jose jwe enc -i '{"alg":"A128GCM"}' -I $t/empty -k $t/k.jwk -o $t/e.jwe
+jose jwe dec -i $t/e.jwe -k $t/k.jwk -O $t/pt
+test ! -s $t/pt
 rm -rf $t
 
 # CVE-2023-50967 - test originally from https://github.com/P3ngu1nW/CVE_Request/blob/main/latch-jose.md

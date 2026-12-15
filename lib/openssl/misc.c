@@ -183,6 +183,27 @@ add_entity(json_t *root, json_t *obj, const char *plural, ...)
 }
 
 bool
+opt_strs(const json_t *obj, ...)
+{
+    bool ret = json_is_object(obj);
+    va_list ap;
+
+    va_start(ap, obj);
+    for (const char *n = va_arg(ap, char *); ret && n; n = va_arg(ap, char *)) {
+        const char **val = va_arg(ap, const char **);
+        const json_t *v = json_object_get(obj, n);
+
+        if (v && !json_is_string(v))
+            ret = false;
+        else
+            *val = json_string_value(v);
+    }
+
+    va_end(ap);
+    return ret;
+}
+
+bool
 copy_val(const json_t *from, json_t *into, ...)
 {
     va_list ap;

@@ -462,11 +462,68 @@ jcmd_compact_field(FILE *file)
         buf[used++] = c;
     }
 
+    /* Trim trailing whitespace (e.g. the newline appended by echo). */
+    while (used > 0 && isspace((unsigned char) buf[used - 1]))
+        used--;
+
     str = json_stringn(buf ? buf : "", buf ? used : 0);
 
 error:
     free(buf);
     return str;
+}
+
+bool
+jcmd_feed_file(jose_io_t *io, FILE *file)
+{
+    uint8_t buf[JCMD_CHUNK];
+    size_t len = 0;
+
+    while ((len = fread(buf, 1, sizeof(buf), file)) > 0) {
+        if (!io->feed(io, buf, len))
+            return false;
+    }
+
+    return !ferror(file);
+}
+
+/* Reads one field of a compact serialization and the '.' after it, giving
+ * the field to io if there is one. This reads a character at a time, so as
+ * to take no more from the file than the field: what follows it is read
+ * by others. The characters are still handed on in blocks. */
+static bool
+feed_field(jose_io_t *io, FILE *file)
+{
+    uint8_t buf[JCMD_CHUNK];
+    size_t len = 0;
+
+    for (int c = getc(file); c != EOF && c != '.'; c = getc(file)) {
+        buf[len++] = c;
+        if (len < sizeof(buf))
+            continue;
+
+        if (io && !io->feed(io, buf, len))
+            return false;
+
+        len = 0;
+    }
+
+    if (ferror(file))
+        return false;
+
+    return !io || len == 0 || io->feed(io, buf, len);
+}
+
+bool
+jcmd_feed_data(jose_io_t *io, FILE *detached, FILE *input)
+{
+    if (!detached)
+        return feed_field(io, input);
+
+    if (!jcmd_feed_file(io, detached))
+        return false;
+
+    return !input || feed_field(NULL, input);
 }
 
 void

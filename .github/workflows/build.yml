@@ -42,7 +42,7 @@ jobs:
             os: ubuntu:devel
             stable: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Show OS information
         run: |
@@ -90,7 +90,7 @@ jobs:
           - gcc
           - clang
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Show OS information
         run: |
