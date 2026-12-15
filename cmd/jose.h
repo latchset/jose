@@ -110,5 +110,19 @@ jcmd_opt_key_cleanup(jcmd_opt_io_t *io);
 json_t *
 jcmd_compact_field(FILE *file);
 
+/* How much the commands read at a time. */
+#define JCMD_CHUNK 4096
+
+/* Feeds an io all that is left of a file, a block at a time. */
+bool
+jcmd_feed_file(jose_io_t *io, FILE *file);
+
+/* Feeds an io the data that a command works on, a block at a time. That
+ * is all of the detached file if there is one, or else the input up to
+ * the '.' that ends the field of a compact serialization. With both, that
+ * field of the input is skipped. */
+bool
+jcmd_feed_data(jose_io_t *io, FILE *detached, FILE *input);
+
 void
 jcmd_file_cleanup(FILE **file);

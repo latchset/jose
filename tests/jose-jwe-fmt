@@ -1,5 +1,11 @@
 #!/bin/sh -ex
 
+# True if two files hold the same bytes. cmp(1) is not installed
+# everywhere that the tests run.
+same() {
+    test "`cksum < $1`" = "`cksum < $2`"
+}
+
 for f in $VECTORS/*.jwec; do
     cmpct=`cat $f`
     flat=`echo $f | sed 's|jwec|jwef|'`
@@ -18,3 +24,22 @@ for f in $VECTORS/*.jwec; do
     [ `jose jwe fmt -i $f -c` = $cmpct ]
     [ `jose jwe fmt -i $f | jose jwe fmt -i- -c` = $cmpct ]
 done
+
+# A ciphertext larger than the command reads at a time, and not a multiple
+# of it: from JSON to compact and back, then detached and attached again.
+tmpdir=`mktemp -d 2>/dev/null || mktemp -d -t jose`
+trap 'rm -rf $tmpdir' EXIT
+
+head -c 10001 /dev/urandom > $tmpdir/big
+jose jwk gen -i '{"alg":"A128GCM"}' -o $tmpdir/jwk
+jose jwe enc -I $tmpdir/big -k $tmpdir/jwk -o $tmpdir/json
+
+jose jwe fmt -i $tmpdir/json -c -o $tmpdir/compact
+jose jwe fmt -i $tmpdir/compact -o $tmpdir/again
+jose jwe fmt -i $tmpdir/again -o $tmpdir/bare -O $tmpdir/ct
+test "`wc -c < $tmpdir/ct`" -eq 10001
+jose jwe fmt -i $tmpdir/bare -I $tmpdir/ct -c -o $tmpdir/compact2
+same $tmpdir/compact $tmpdir/compact2
+
+jose jwe dec -i $tmpdir/compact2 -k $tmpdir/jwk -O $tmpdir/out
+same $tmpdir/big $tmpdir/out

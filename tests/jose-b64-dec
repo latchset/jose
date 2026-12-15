@@ -1,5 +1,11 @@
 #!/bin/sh -ex
 
+# True if two files hold the same bytes. cmp(1) is not installed
+# everywhere that the tests run.
+same() {
+    test "`cksum < $1`" = "`cksum < $2`"
+}
+
 test "`printf "" | jose b64 dec -i-`" = ""
 test `printf "Zg" | jose b64 dec -i-` = "f"
 test `printf "Zm8" | jose b64 dec -i-` = "fo"
@@ -7,3 +13,21 @@ test `printf "Zm9v" | jose b64 dec -i-` = "foo"
 test `printf "Zm9vYg" | jose b64 dec -i-` = "foob"
 test `printf "Zm9vYmE" | jose b64 dec -i-` = "fooba"
 test `printf "Zm9vYmFy" | jose b64 dec -i-` = "foobar"
+
+# White space is skipped, wherever it falls.
+test "`printf " Zm9v\nYm\tFy \n" | jose b64 dec -i-`" = "foobar"
+
+# More than the commands read at a time, and not a multiple of it.
+tmpdir=`mktemp -d 2>/dev/null || mktemp -d -t jose`
+trap 'rm -rf $tmpdir' EXIT
+
+head -c 10001 /dev/urandom > $tmpdir/bin
+jose b64 enc -I $tmpdir/bin -o $tmpdir/b64
+test "`wc -c < $tmpdir/b64`" -eq 13335
+jose b64 dec -i $tmpdir/b64 -O $tmpdir/out
+same $tmpdir/bin $tmpdir/out
+
+# The same, with the encoding broken into lines.
+fold -w 61 $tmpdir/b64 > $tmpdir/lines
+jose b64 dec -i $tmpdir/lines -O $tmpdir/out
+same $tmpdir/bin $tmpdir/out

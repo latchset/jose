@@ -177,20 +177,8 @@ jcmd_jwe_dec(int argc, char *argv[])
     }
 
     if (opt.io.detached || opt.io.input) {
-        FILE *f = opt.io.detached ? opt.io.detached : opt.io.input;
-
-        for (int c = fgetc(f); c != EOF; c = fgetc(f)) {
-            uint8_t b = c;
-
-            if (!opt.io.detached && b == '.')
-                break;
-
-            if (!dec->feed(dec, &b, sizeof(b)))
-                return EXIT_FAILURE;
-        }
-
-        for (int c = 0; opt.io.detached && opt.io.input && c != EOF && c != '.'; )
-            c = fgetc(opt.io.input);
+        if (!jcmd_feed_data(dec, opt.io.detached, opt.io.input))
+            return EXIT_FAILURE;
     } else {
         const char *ct = NULL;
         size_t ctl = 0;

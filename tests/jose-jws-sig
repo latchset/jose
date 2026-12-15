@@ -1,5 +1,11 @@
 #!/bin/sh -ex
 
+# True if two files hold the same bytes. cmp(1) is not installed
+# everywhere that the tests run.
+same() {
+    test "`cksum < $1`" = "`cksum < $2`"
+}
+
 ALGS=`jose alg -k sign`
 
 tmpdir=`mktemp -d 2>/dev/null || mktemp -d -t jose`
@@ -91,3 +97,27 @@ for tmpl in '{"kty":"oct","bytes":32}' '{"kty":"RSA","bits":2048}' '{"kty":"EC",
     printf '%s' "$msg" | jose jws sig -I- -k $tmpdir/jwk -o $tmpdir/jws
     [ "`jose jws ver -i $tmpdir/jws -k $tmpdir/jwk -O-`" = "$msg" ]
 done
+
+# A payload larger than the commands read at a time, and not a multiple of
+# it, through each form of the JWS: JSON, compact, and detached.
+big=$tmpdir/big
+head -c 10001 /dev/urandom > $big
+jose jwk gen -i '{"alg":"HS256"}' -o $tmpdir/jwk
+
+jose jws sig -I $big -k $tmpdir/jwk -o $tmpdir/jws
+jose jws ver -i $tmpdir/jws -k $tmpdir/jwk -O $tmpdir/out
+same $big $tmpdir/out
+
+jose jws sig -I $big -k $tmpdir/jwk -c -o $tmpdir/jws
+jose jws ver -i $tmpdir/jws -k $tmpdir/jwk -O $tmpdir/out
+same $big $tmpdir/out
+
+jose jws sig -I $big -k $tmpdir/jwk -o $tmpdir/jws -O $tmpdir/pay
+same $big $tmpdir/pay
+jose jws ver -i $tmpdir/jws -I $tmpdir/pay -k $tmpdir/jwk
+
+# The same signature over a different payload of the same size.
+head -c 10001 /dev/urandom > $tmpdir/other
+if jose jws ver -i $tmpdir/jws -I $tmpdir/other -k $tmpdir/jwk; then
+    exit 1
+fi
