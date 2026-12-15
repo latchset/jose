@@ -21,7 +21,6 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <errno.h>
-#include <errno.h>
 
 static struct {
     size_t malloc_calls;
