@@ -93,3 +93,15 @@ echo test | jose jws sig -I- -k $t/rsa.jwk -o $t/rsig.jws
 jose fmt -j $t/rsa.jwk -q "not-valid-base64!" -s d -U -o $t/bad.jwk
 jose jws ver -i $t/rsig.jws -k $t/bad.jwk && exit 1
 rm -rf $t
+# Stdin compact verification with trailing whitespace, checking the
+# payload as well, like the JWE tests do
+tmpdir=`mktemp -d 2>/dev/null || mktemp -d -t jose`
+trap 'rm -rf $tmpdir' EXIT
+jwk=$tmpdir/jwk
+jose jwk gen -i '{"alg":"ES256"}' -o $jwk
+jws=`printf 'test stdin' | jose jws sig -I- -k $jwk -c`
+test "`echo "$jws" | jose jws ver -i- -k $jwk -O-`" = "test stdin"
+
+# Negative: garbage right before a '.' separator must still fail
+bad=`printf '%s' "$jws" | sed 's/^\([^.]*\)/\1!!!!/'`
+! printf '%s' "$bad" | jose jws ver -i- -k $jwk 2>/dev/null
