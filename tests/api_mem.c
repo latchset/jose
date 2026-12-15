@@ -58,6 +58,9 @@ test_realloc(void *ptr, size_t size)
         return NULL;
     
     void *out = realloc(ptr, size);
+    /* Counts a realloc-as-malloc. A realloc that moves a block swaps
+     * old for new and leaves the live count unchanged, and a failure
+     * with a non-NULL ptr leaves it unchanged too. */
     if (out && !ptr)
         alloc_stats.live++;
     return out;
