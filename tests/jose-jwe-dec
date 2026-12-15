@@ -1,5 +1,31 @@
 #!/bin/sh -ex
 
+# RFC 7516, Appendix A. The result is assigned before it is compared, so
+# that a decryption that fails stops the test whatever it printed.
+prfx=$VECTORS/rfc7516_A
+
+if jose alg | grep -q OAEP; then
+    pt="`jose jwe dec -i $prfx.1.jwec -k $prfx.1.jwk`"
+    test "$pt" = "`cat $prfx.1.pt`"
+fi
+
+pt="`jose jwe dec -i $prfx.2.jwec -k $prfx.2.jwk`"
+test "$pt" = "`cat $prfx.2.pt`"
+
+pt="`jose jwe dec -i $prfx.3.jwec -k $prfx.3.jwk`"
+test "$pt" = "`cat $prfx.3.pt`"
+
+# A.4 has two recipients: the keys of A.2 and of A.3. A.5 has the second.
+pt="`jose jwe dec -i $prfx.4.jweg -k $prfx.2.jwk`"
+test "$pt" = "`cat $prfx.2.pt`"
+pt="`jose jwe dec -i $prfx.4.jweg -k $prfx.3.jwk`"
+test "$pt" = "`cat $prfx.3.pt`"
+pt="`jose jwe dec -i $prfx.5.jwef -k $prfx.3.jwk`"
+test "$pt" = "`cat $prfx.3.pt`"
+if jose jwe dec -i $prfx.5.jwef -k $prfx.2.jwk; then
+    exit 1
+fi
+
 prfx=$VECTORS/rfc7520_5
 
 test "`jose jwe dec -i $prfx.1.jwec  -k $prfx.1.jwk`"    = "`cat $prfx.1.pt`"
