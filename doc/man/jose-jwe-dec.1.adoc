@@ -19,9 +19,10 @@ If the JWE is a detached JWE, meaning that the ciphertext is stored in
 binary form external to the JWE itself, the ciphertext can be loaded using
 the *-I* parameter.
 
-Please note that, when specifying the *-O* option to output the plaintext,
-plaintext output begins before ciphertext validation. Therefore,
-you must check the return value of the command before using the data.
+The plaintext is held in memory until the JWE has been authenticated, so
+nothing is written to the output unless the input verifies. Please note
+that, when specifying the *-O* option, the output file is created (or
+truncated) up front, even if decryption then fails.
 
 == OPTIONS
 
