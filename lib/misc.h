@@ -30,6 +30,3 @@ encode_protected(json_t *obj);
 
 void
 zero(void *mem, size_t len);
-
-bool
-zip_in_protected_header(json_t *jwe);
