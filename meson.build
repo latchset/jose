@@ -1,5 +1,5 @@
 project('jose', 'c', license: 'APL2',
-  version: '15',
+  version: '16',
   default_options: [
     'c_std=gnu99',
     'prefix=/usr',

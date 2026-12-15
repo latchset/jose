@@ -72,6 +72,28 @@ make_data(size_t len)
     return data;
 }
 
+/* An algorithm is worked out from the key when the header names none.
+ * A key whose "alg" or "kty" is there but is not a string says nothing
+ * that can be used, and must not be given an algorithm. */
+static void
+test_enc_key_members(void)
+{
+    static const char *const names[] = { "alg", "kty" };
+
+    for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
+        json_auto_t *jwk = json_pack("{s:s,s:i}", "kty", "oct", "bytes", 16);
+        json_auto_t *good = json_object();
+        json_auto_t *bad = json_object();
+
+        assert(jwk);
+        assert(jose_jwk_gen(NULL, jwk));
+        assert(jose_jwe_enc(NULL, good, NULL, jwk, "foo", 4));
+
+        assert(json_object_set_new(jwk, names[i], json_integer(5)) == 0);
+        assert(!jose_jwe_enc(NULL, bad, NULL, jwk, "foo", 4));
+    }
+}
+
 /* "p2c" is an iteration count, so it has to be positive. A value that is
  * not must be refused as it stands. Read as an int instead, a value below
  * INT_MIN turns into some positive count: 2^32 below the right one gives
@@ -273,6 +295,9 @@ test_enc_zip_feeds(const char *enc, size_t step)
     }
 
     assert(i->done(i));
+    /* Holds because make_data() emits 26-symbol data, which DEFLATE
+     * compresses well below 100%. See make_data() before changing
+     * it to true-random. */
     assert(ctl < len);
     assert(json_object_set_new(jwe, "ciphertext", jose_b64_enc(ct, ctl)) == 0);
 
@@ -544,6 +569,7 @@ main(int argc, char *argv[])
         zip[i].data = NULL;
     }
 
+    test_enc_key_members();
     test_dec_pbes2_p2c();
     test_dec_protected_object();
     test_dec_escaped_zip_limit();

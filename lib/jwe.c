@@ -349,6 +349,7 @@ jose_jwe_enc_cek_io(jose_cfg_t *cfg, json_t *jwe, const json_t *cek,
     }
 
     if (json_object_set_new(jwe, "protected", jh) < 0) {
+        json_decref(jh);
         return NULL;
     }
 

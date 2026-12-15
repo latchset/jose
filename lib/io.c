@@ -252,6 +252,13 @@ static bool
 file_feed(jose_io_t *io, const void *in, size_t len)
 {
     io_file_t *i = containerof(io, io_file_t, io);
+
+    /* C11 7.1.4p1 makes a null pointer an invalid argument unless the
+     * function documents accepting one, and fwrite() does not. A
+     * zero-length feed has nothing to write, so it needs no buffer. */
+    if (len == 0)
+        return true;
+
     return fwrite(in, 1, len, i->file) == len;
 }
 

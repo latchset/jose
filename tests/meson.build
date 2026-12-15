@@ -21,6 +21,7 @@ scripts = [
 
 progs = [
   'alg_hash',
+  'alg_pick',
   'alg_sign',
   'alg_encr',
   'alg_wrap',
@@ -29,6 +30,7 @@ progs = [
   'api_b64',
   'api_jws',
   'api_jwe',
+  'api_jwe_io',
   'api_mem',
   'assert_on',
 ]

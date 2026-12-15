@@ -1,5 +1,11 @@
 #!/bin/sh -ex
 
+# True if two files hold the same bytes. cmp(1) is not installed
+# everywhere that the tests run.
+same() {
+    test "`cksum < $1`" = "`cksum < $2`"
+}
+
 WRAP=`jose alg -k wrap`
 ENCR=`jose alg -k encr`
 
@@ -31,6 +37,24 @@ jqbopt() {
             | jq -r "if $3 | type | . = \"string\" then $3 else error(\"\") end"
     fi
 }
+
+# A plaintext larger than the commands read at a time, and not a multiple
+# of it, through each form of the JWE: JSON, compact, and detached.
+big=$tmpdir/big
+head -c 10001 /dev/urandom > $big
+jose jwk gen -i '{"alg":"A128GCM"}' -o $jwk
+
+jose jwe enc -I $big -k $jwk -o $jwe
+jose jwe dec -i $jwe -k $jwk -O $tmpdir/out
+same $big $tmpdir/out
+
+jose jwe enc -I $big -k $jwk -c -o $jwe
+jose jwe dec -i $jwe -k $jwk -O $tmpdir/out
+same $big $tmpdir/out
+
+jose jwe enc -I $big -k $jwk -o $jwe -O $tmpdir/ct
+jose jwe dec -i $jwe -I $tmpdir/ct -k $jwk -O $tmpdir/out
+same $big $tmpdir/out
 
 for msg in "hi" "this is a longer message that is more than one block"; do
     for w in $WRAP; do

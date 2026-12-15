@@ -58,6 +58,9 @@ test_realloc(void *ptr, size_t size)
         return NULL;
     
     void *out = realloc(ptr, size);
+    /* Counts a realloc-as-malloc. A realloc that moves a block swaps
+     * old for new and leaves the live count unchanged, and a failure
+     * with a non-NULL ptr leaves it unchanged too. */
     if (out && !ptr)
         alloc_stats.live++;
     return out;
@@ -625,6 +628,47 @@ test_io_malloc_grow_fails(void)
     jose_reset_alloc();
 }
 
+/* A zero-length feed is not an error, and needs no buffer. */
+static void
+test_io_file_zero_feed(void)
+{
+    FILE *file = NULL;
+    jose_io_t *io = NULL;
+
+    jose_reset_alloc();
+
+    /* tmpfile() needs a writable temporary directory, which a sandboxed
+     * run of the suite may not have. Skip, saying so, rather than abort
+     * the whole suite at the assert. */
+    file = tmpfile();
+    if (!file) {
+        fprintf(stderr, "SKIP %s: tmpfile(): %s\n", __func__, strerror(errno));
+        return;
+    }
+
+    io = jose_io_file(NULL, file);
+    assert(io);
+
+    /* The return value alone cannot say whether fwrite() was handed the
+     * NULL buffer: glibc takes one with a zero length in its stride,
+     * and ASan, UBSan and _FORTIFY_SOURCE stay quiet about it too. What
+     * it does pin is that a zero-length feed succeeds. So the stream
+     * state is checked as well: no error, nothing written. */
+    assert(io->feed(io, NULL, 0));
+    assert(!ferror(file));
+    assert(ftell(file) == 0);
+
+    /* And the stream still takes a feed afterwards. */
+    assert(io->feed(io, "x", 1));
+    assert(!ferror(file));
+    assert(ftell(file) == 1);
+
+    assert(io->done(io));
+
+    jose_io_decref(io);
+    fclose(file);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -642,6 +686,7 @@ main(int argc, char *argv[])
     test_io_malloc_wipes();
     test_io_malloc_state();
     test_io_malloc_grow_fails();
+    test_io_file_zero_feed();
     
     return EXIT_SUCCESS;
 }
