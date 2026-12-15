@@ -29,7 +29,10 @@ typedef struct {
 } jcmd_opt_t;
 
 static const char *prefix =
-"jose jwe dec -i JWE [-I CT] -k JWK [-p] [-O PT]\n\n" SUMMARY;
+"jose jwe dec -i JWE [-I CT] -k JWK [-p] [-O PT]\n\n"
+SUMMARY ".\n\n"
+"The plaintext is held in memory until the JWE has been authenticated,\n"
+"and nothing is written to the output unless the whole input verified.";
 
 static const jcmd_doc_t doc_password[] = {
     { .doc="Prompt for a decryption password, if necessary" },

@@ -105,6 +105,16 @@ for v in 7 8; do
 done
 rm -rf $t
 
+# An empty plaintext is a plaintext like any other: it round-trips, and
+# the command writes nothing to the output and still succeeds.
+t="`mktemp -d`"
+printf '' > $t/empty
+jose jwk gen -i '{"alg":"A128GCM"}' -o $t/k.jwk
+jose jwe enc -i '{"alg":"A128GCM"}' -I $t/empty -k $t/k.jwk -o $t/e.jwe
+jose jwe dec -i $t/e.jwe -k $t/k.jwk -O $t/pt
+test ! -s $t/pt
+rm -rf $t
+
 # CVE-2023-50967 - test originally from https://github.com/P3ngu1nW/CVE_Request/blob/main/latch-jose.md
 # This test is expected to fail quickly on patched systems.
 prfx="${CVE_2023_50967}/cve-2023-50967"
