@@ -140,8 +140,7 @@ alg_wrap_alg(const jose_hook_alg_t *alg, jose_cfg_t *cfg, const json_t *jwk)
         const char *name = NULL;
         const char *type = NULL;
 
-        if (json_unpack((json_t *) jwk, "{s?s,s?s}",
-                        "alg", &name, "kty", &type) < 0)
+        if (!opt_strs(jwk, "alg", &name, "kty", &type, NULL))
             return NULL;
 
         if (name)

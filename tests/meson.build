@@ -21,6 +21,7 @@ scripts = [
 
 progs = [
   'alg_hash',
+  'alg_pick',
   'alg_sign',
   'alg_encr',
   'alg_wrap',
