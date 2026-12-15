@@ -43,3 +43,10 @@ same $tmpdir/compact $tmpdir/compact2
 
 jose jwe dec -i $tmpdir/compact2 -k $tmpdir/jwk -O $tmpdir/out
 same $tmpdir/big $tmpdir/out
+# Trailing newline from echo must not corrupt compact round-trip
+tmpdir=`mktemp -d 2>/dev/null || mktemp -d -t jose`
+trap 'rm -rf $tmpdir' EXIT
+jwk=$tmpdir/jwk
+jose jwk gen -i '{"alg":"A256GCM"}' -o $jwk
+jwe=`printf 'test fmt' | jose jwe enc -I- -k $jwk -c`
+[ `echo "$jwe" | jose jwe fmt -i- -c` = "$jwe" ]

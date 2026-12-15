@@ -462,6 +462,10 @@ jcmd_compact_field(FILE *file)
         buf[used++] = c;
     }
 
+    /* Trim trailing whitespace (e.g. the newline appended by echo). */
+    while (used > 0 && isspace((unsigned char) buf[used - 1]))
+        used--;
+
     str = json_stringn(buf ? buf : "", buf ? used : 0);
 
 error:

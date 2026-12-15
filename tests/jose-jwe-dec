@@ -92,6 +92,47 @@ jose fmt -j $prfx.10.jwef -q "AAAAAAAAAAAAAAAAAAAAAA" -s tag -U -o $t/tampered.j
 # failure is enforced with an explicit exit rather than a leading "!".
 jose jwe dec -i $t/tampered.jwef -k $prfx.10.jwk && exit 1
 rm -rf $t
+# Stdin compact decryption with trailing whitespace.
+# Trailing whitespace (e.g. the newline echo appends) must not cause
+# decryption to fail.
+tmpdir=`mktemp -d 2>/dev/null || mktemp -d -t jose`
+onexit() { rm -rf $tmpdir; }
+trap onexit EXIT
+
+jwk=$tmpdir/jwk
+jose jwk gen -i '{"alg":"A256GCM"}' -o $jwk
+key=`cat $jwk`
+jwe=`printf 'test stdin' | jose jwe enc -I- -k $jwk -c`
+
+# Baseline: clean stdin, no trailing data
+test "`printf '%s' "$jwe" | jose jwe dec -i- -k $jwk`" = "test stdin"
+
+# Trailing newline from echo
+test "`echo "$jwe" | jose jwe dec -i- -k $jwk`" = "test stdin"
+
+# Trailing CRLF
+test "`printf '%s\r\n' "$jwe" | jose jwe dec -i- -k $jwk`" = "test stdin"
+
+# A compact file ending in a newline works too
+printf '%s\n' "$jwe" > $tmpdir/compact.jwe
+test "`jose jwe dec -i $tmpdir/compact.jwe -k $jwk`" = "test stdin"
+
+# Key and JWE concatenated on stdin (clevis pattern)
+test "`printf '%s' "${key}${jwe}" | jose jwe dec -k- -i-`" = "test stdin"
+
+# Same with trailing newline
+test "`echo "${key}${jwe}" | jose jwe dec -k- -i-`" = "test stdin"
+
+# Negative: appended valid base64url chars must still fail
+! printf '%sAAAA' "$jwe" | jose jwe dec -i- -k $jwk 2>/dev/null
+
+# Negative: garbage in the middle of a compact field must still fail
+bad=`printf '%s' "$jwe" | sed 's/^\(.\{10\}\)/\1!!!!/'`
+! printf '%s' "$bad" | jose jwe dec -i- -k $jwk 2>/dev/null
+
+# Negative: garbage right before a '.' separator must still fail
+bad=`printf '%s' "$jwe" | sed 's/^\([^.]*\)/\1!!!!/'`
+! printf '%s' "$bad" | jose jwe dec -i- -k $jwk 2>/dev/null
 
 # A JWE that fails authentication must give out no plaintext, although
 # all of it has been decrypted by the time the tag is checked.
