@@ -578,6 +578,29 @@ test_io_malloc_grow_fails(void)
     jose_reset_alloc();
 }
 
+/* A zero-length feed is not an error, and needs no buffer: the file io
+ * takes one without passing a null pointer to fwrite(). */
+static void
+test_io_file_zero_feed(void)
+{
+    FILE *file = NULL;
+    jose_io_t *io = NULL;
+
+    jose_reset_alloc();
+
+    file = tmpfile();
+    assert(file);
+
+    io = jose_io_file(NULL, file);
+    assert(io);
+
+    assert(io->feed(io, NULL, 0));
+    assert(io->done(io));
+
+    jose_io_decref(io);
+    fclose(file);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -593,6 +616,7 @@ main(int argc, char *argv[])
     test_io_malloc_wipes();
     test_io_malloc_state();
     test_io_malloc_grow_fails();
+    test_io_file_zero_feed();
     
     return EXIT_SUCCESS;
 }
