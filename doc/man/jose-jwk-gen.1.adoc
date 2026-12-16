@@ -42,7 +42,9 @@ be removed excluded from the output.
   Read JWK(Set) template from standard input
 
 * *-o* _FILE_, *--output*=_FILE_ :
-  Write JWK(Set) to FILE
+  Write JWK(Set) to FILE. The output is private key material, so a new
+  file is created with mode 0600, and an existing regular file is
+  narrowed to 0600 before anything is written to it
 
 * *-o* -, *--output*=- :
   Write JWK(Set) to standard input

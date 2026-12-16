@@ -50,3 +50,24 @@ jose jwk gen -s -i '{ "kty": "EC", "crv": "P-256" }' \
                -g 0 -O \
                -g kty -q EC -EUU \
                -g crv -q P-256 -EUU
+
+##
+### The output contains private key material, so a file written with
+### -o must be private to its owner whatever the umask, and an existing
+### readable file must be narrowed before the key goes into it.
+###
+
+tmpdir=`mktemp -d 2>/dev/null || mktemp -d -t jose`
+trap 'rm -rf $tmpdir' EXIT
+
+(
+    umask 022
+    jose jwk gen -i '{"alg":"ES256"}' -o $tmpdir/mode.jwk
+    test "`ls -ln $tmpdir/mode.jwk | cut -c1-10`" = "-rw-------"
+    : > $tmpdir/old.jwk
+    chmod 644 $tmpdir/old.jwk
+    jose jwk gen -i '{"alg":"ES256"}' -o $tmpdir/old.jwk
+    test "`ls -ln $tmpdir/old.jwk | cut -c1-10`" = "-rw-------"
+    test -s $tmpdir/old.jwk
+    jose jwk gen -i '{"alg":"ES256"}' -o /dev/null
+)
