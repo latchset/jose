@@ -67,7 +67,7 @@ static const jcmd_cfg_t cfgs[] = {
     {
         .opt = { "output", required_argument, .val = 'o' },
         .off = offsetof(jcmd_opt_t, output),
-        .set = jcmd_opt_set_ofile,
+        .set = jcmd_opt_set_secret_ofile,
         .doc = doc_output,
         .def = "-",
     },

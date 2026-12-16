@@ -48,7 +48,9 @@ incorrect operation!
   Read JWK template from standard input
 
 * *-o* _FILE_, *--output*=_FILE_ :
-  Write JWK(Set) to FILE
+  Write JWK(Set) to FILE. The output contains the shared secret, so a
+  new file is created with mode 0600, and an existing regular file is
+  narrowed to 0600 before anything is written to it
 
 * *-o* -, *--output*=- :
   Write JWK(Set) to standard input

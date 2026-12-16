@@ -51,3 +51,18 @@ req=`echo "$cpb$eph" | jose jwk exc -l- -r- -i '{"alg":"ECMR"}'`
 rep=`echo "$srv$req" | jose jwk exc -l- -r- -i '{"alg":"ECMR"}'`
 rec=`echo "$rep$sub" | jose jwk exc -l- -r-`
 echo "$key$rec" | jose fmt -j- -Oj- -OE
+
+# The output carries the shared secret, so a file written with -o
+# must be private to its owner whatever the umask, and an existing
+# readable file must be narrowed before the secret goes into it.
+(
+    umask 022
+    jose jwk exc -l $tmpdir/exc_a.jwk -r $tmpdir/exc_b.pub.jwk -o $tmpdir/mode.jwk
+    test "`ls -ln $tmpdir/mode.jwk | cut -c1-10`" = "-rw-------"
+    : > $tmpdir/old.jwk
+    chmod 644 $tmpdir/old.jwk
+    jose jwk exc -l $tmpdir/exc_a.jwk -r $tmpdir/exc_b.pub.jwk -o $tmpdir/old.jwk
+    test "`ls -ln $tmpdir/old.jwk | cut -c1-10`" = "-rw-------"
+    test -s $tmpdir/old.jwk
+    jose jwk exc -l $tmpdir/exc_a.jwk -r $tmpdir/exc_b.pub.jwk -o /dev/null
+)
