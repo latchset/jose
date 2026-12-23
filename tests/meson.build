@@ -53,10 +53,12 @@ valgrind = find_program(join_paths(meson.current_source_dir(), 'valgrind.sh'))
 foreach p: progs
   exe = executable(p, p + '.c', dependencies: libjose_dep,
                    override_options: ['b_ndebug=false'], c_args: ['-UNDEBUG'])
+  # Valgrind makes these slower. alg_sign and alg_wrap already run
+  # close to three minutes on Ubuntu jammy.
   if p == 'api_b64'
     to = 1800
   else
-    to = 180
+    to = 600
   endif
   test(p, valgrind, args: [exe], timeout: to)
 endforeach
