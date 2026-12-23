@@ -1,0 +1,43 @@
+# OpenSSL keeps process-wide state that valgrind reports as reachable or
+# as coming from its own allocator. Those reports are ignored: the tests
+# are checking jose, not OpenSSL.
+#
+# A report is suppressed only when the allocation or the error is inside
+# libcrypto or libssl. A leak allocated by jose still fails the test.
+
+{
+   openssl-libcrypto-leak
+   Memcheck:Leak
+   match-leak-kinds: definite,indirect,possible,reachable
+   ...
+   obj:*/libcrypto.so*
+}
+
+{
+   openssl-libssl-leak
+   Memcheck:Leak
+   match-leak-kinds: definite,indirect,possible,reachable
+   ...
+   obj:*/libssl.so*
+}
+
+# The command-line tests are shell scripts. Valgrind follows the shell,
+# and bash leaves a small parse tree behind when a command exits. That
+# is bash, not jose.
+{
+   bash-leak
+   Memcheck:Leak
+   match-leak-kinds: definite,indirect,possible,reachable
+   fun:malloc
+   fun:xmalloc
+   ...
+   obj:*/bash
+}
+
+{
+   jq-leak
+   Memcheck:Leak
+   match-leak-kinds: definite,indirect,possible,reachable
+   ...
+   obj:*/jq
+}

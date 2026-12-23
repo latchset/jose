@@ -18,7 +18,7 @@ debian:*|ubuntu:*)
     # We get some errors once in a while, so let's try a few times.
     for i in 1 2 3; do
         apt -y install build-essential pkg-config libssl-dev zlib1g-dev \
-                       libjansson-dev ${COMMON} && break
+                       libjansson-dev valgrind ${COMMON} && break
         sleep 5
     done
     ;;
@@ -27,14 +27,15 @@ debian:*|ubuntu:*)
     echo 'max_parallel_downloads=10' >> /etc/dnf/dnf.conf
     dnf -y clean all
     dnf -y --setopt=deltarpm=0 update
-    dnf -y install ${COMMON} pkgconfig openssl-devel zlib-devel jansson-devel
+    dnf -y install ${COMMON} pkgconfig openssl-devel zlib-devel jansson-devel \
+                   valgrind
     ;;
 
 centos:7)
     yum -y clean all
     yum -y --setopt=deltarpm=0 update
     yum install -y yum-utils epel-release centos-release-scl llvm-toolset-7
-    yum -y install ${COMMON}
+    yum -y install ${COMMON} valgrind
     yum-builddep -y jose
     ;;
 
@@ -45,6 +46,7 @@ centos:7)
         || dnf config-manager -y --set-enabled powertools || :
     dnf install -y --allowerasing yum-utils epel-release ${COMMON}
     dnf builddep -y jose
+    dnf install -y valgrind
     ;;
 esac
 # vim: set ts=8 shiftwidth=4 softtabstop=4 expandtab smarttab colorcolumn=80:

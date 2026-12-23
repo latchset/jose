@@ -40,6 +40,11 @@ e.prepend('PATH', meson.current_build_dir() + '/../cmd', separator: ':')
 e.set('VECTORS', meson.current_source_dir() + '/vectors')
 e.set('CVE_2023_50967', meson.current_source_dir() + '/cve-2023-50967')
 
+# Valgrind wraps every test. The wrapper itself decides whether to run
+# it: JOSE_NO_VALGRIND turns it off, and so does macOS, which has no
+# valgrind. See tests/valgrind.sh.
+valgrind = find_program(join_paths(meson.current_source_dir(), 'valgrind.sh'))
+
 
 # The test programs check their results with assert(), so it has to stay
 # enabled however the rest of the project is built: b_ndebug=false covers
@@ -53,12 +58,14 @@ foreach p: progs
   else
     to = 180
   endif
-  test(p, exe, timeout: to)
+  test(p, valgrind, args: [exe], timeout: to)
 endforeach
 
 foreach s: scripts
   exe = find_program('./' + s)
-  test(s, exe, env: e, timeout: 900)
+  # Each command the script starts is a separate valgrind run, so these
+  # take much longer than the tests themselves.
+  test(s, valgrind, args: [exe], env: e, timeout: 2400)
 endforeach
 
 subdir('issue-75')
