@@ -17,7 +17,46 @@
 
 #include <jose/jose.h>
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
+
+/* jansson asks for its own allocations, so a refused store of the
+ * protected header has to be provoked through its allocator. These
+ * hooks pass every request through until the test arms one failure. */
+static size_t jansson_fail_size;
+static int jansson_fail;
+static size_t jansson_last;
+static int jansson_fail_nth;
+static int jansson_seen;
+
+static void *
+jansson_malloc(size_t size)
+{
+    jansson_last = size;
+    if (jansson_fail && size == jansson_fail_size) {
+        jansson_seen++;
+        if (jansson_seen == jansson_fail_nth) {
+            jansson_fail = 0;
+            return NULL;
+        }
+    }
+
+    return malloc(size);
+}
+
+static void
+jansson_free(void *ptr)
+{
+    free(ptr);
+}
+
+/* libjose seeds jansson from a constructor, so the allocator has to be
+ * in place before that runs. */
+static void __attribute__((constructor(101)))
+jansson_alloc_setup(void)
+{
+    json_set_alloc_funcs(jansson_malloc, jansson_free);
+}
 
 #include "../lib/hooks.h" /* for MAX_COMPRESSED_SIZE */
 
@@ -449,6 +488,72 @@ test_dec_empty(void)
     }
 }
 
+/* jansson releases the header even when storing it fails. Encryption
+ * must not release it a second time. The store fails when the
+ * allocation that inserts the "protected" key is refused. */
+static void
+test_enc_protected_store_fails(void)
+{
+    json_auto_t *probe = NULL;
+    json_auto_t *cek = NULL;
+    jose_io_auto_t *out = NULL;
+    json_t *jwe = NULL;
+    jose_io_t *enc = NULL;
+    void *buf = NULL;
+    size_t len = 0;
+    size_t pair = 0;
+    int nth = 0;
+    bool stored = true;
+
+    probe = json_object();
+    assert(probe);
+    assert(json_object_set_new(probe, "protected", json_object()) == 0);
+    pair = jansson_last;
+    assert(pair > 0);
+
+    json_decref(probe);
+    probe = json_object();
+    assert(probe);
+    jansson_fail_size = pair;
+    jansson_fail_nth = 1;
+    jansson_seen = 0;
+    jansson_fail = 1;
+    assert(json_object_set_new(probe, "protected", json_object()) < 0);
+    assert(jansson_fail == 0);
+
+    cek = json_pack("{s:s}", "alg", "A128GCM");
+    assert(cek);
+    assert(jose_jwk_gen(NULL, cek));
+
+    out = jose_io_malloc(NULL, &buf, &len);
+    assert(out);
+
+    /* Leave "protected" out, so storing the header has to insert it.
+     * That insert is not the first allocation of this size, so refuse
+     * each one in turn until the store fails and the key stays absent. */
+    for (nth = 1; nth <= 8 && stored; nth++) {
+        json_decref(jwe);
+        jwe = json_pack("{s:{s:s}}", "unprotected", "enc", "A128GCM");
+        assert(jwe);
+
+        jansson_fail_nth = nth;
+        jansson_seen = 0;
+        jansson_fail = 1;
+        enc = jose_jwe_enc_cek_io(NULL, jwe, cek, out);
+        stored = json_object_get(jwe, "protected") != NULL;
+        if (enc) {
+            jose_io_decref(enc);
+            enc = NULL;
+        }
+    }
+
+    assert(!stored);
+    assert(!enc);
+    assert(jansson_fail == 0);
+    assert(json_is_object(jwe));
+    json_decref(jwe);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -584,6 +689,7 @@ main(int argc, char *argv[])
     test_dec_io_zip_limit();
     test_dec_zip_inflated_limit();
     test_dec_empty();
+    test_enc_protected_store_fails();
 
     return EXIT_SUCCESS;
 }

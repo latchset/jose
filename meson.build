@@ -34,6 +34,12 @@ add_project_arguments(
   language: 'c'
 )
 
+# Older valgrind cannot read DWARF 5, which clang emits by default.
+cc = meson.get_compiler('c')
+if cc.get_id() == 'clang' and get_option('debug') and cc.has_argument('-gdwarf-4')
+  add_project_arguments('-gdwarf-4', language: 'c')
+endif
+
 zlib = dependency('zlib')
 threads = dependency('threads')
 jansson = dependency('jansson', version: '>=2.10')
