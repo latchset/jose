@@ -62,7 +62,9 @@ foreach p: progs
 endforeach
 
 foreach s: scripts
-  exe = find_program('./' + s)
+  # A path string, not find_program(): Meson before 1.6.0 does not
+  # accept a program in test(args:).
+  exe = join_paths(meson.current_source_dir(), s)
   # Each command the script starts is a separate valgrind run, so these
   # take much longer than the tests themselves.
   test(s, valgrind, args: [exe], env: e, timeout: 2400)

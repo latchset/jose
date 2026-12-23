@@ -34,6 +34,10 @@ if [ "${magic}" != "7f454c46" ]; then
     run="/bin/sh"
 fi
 
+# Follow jose commands started by a script, but not the ordinary system
+# utilities those scripts call. Those utilities leak on their own.
+skip='cat,*/cat,chmod,*/chmod,cksum,*/cksum,cmp,*/cmp,coreutils,*/coreutils,cut,*/cut,fold,*/fold,grep,*/grep,head,*/head,jq,*/jq,ls,*/ls,mktemp,*/mktemp,rm,*/rm,sed,*/sed,tail,*/tail,wc,*/wc'
+
 exec valgrind \
     --quiet \
     --error-exitcode=99 \
@@ -41,6 +45,7 @@ exec valgrind \
     --show-leak-kinds=definite,indirect \
     --errors-for-leak-kinds=definite,indirect \
     --trace-children=yes \
+    --trace-children-skip="${skip}" \
     --suppressions="${supp}" \
     --gen-suppressions=no \
     ${run} "$@"

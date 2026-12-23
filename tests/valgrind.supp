@@ -14,6 +14,12 @@
 }
 
 {
+   openssl-libcrypto-cond
+   Memcheck:Cond
+   obj:*/libcrypto.so*
+}
+
+{
    openssl-libssl-leak
    Memcheck:Leak
    match-leak-kinds: definite,indirect,possible,reachable
@@ -28,8 +34,6 @@
    bash-leak
    Memcheck:Leak
    match-leak-kinds: definite,indirect,possible,reachable
-   fun:malloc
-   fun:xmalloc
    ...
    obj:*/bash
 }
@@ -40,4 +44,20 @@
    match-leak-kinds: definite,indirect,possible,reachable
    ...
    obj:*/jq
+}
+
+# dash is the shell on Debian and Ubuntu. It is the process that starts
+# the script tests, so it is traced, and its own leaks are ignored.
+{
+   dash-leak
+   Memcheck:Leak
+   match-leak-kinds: definite,indirect,possible,reachable
+   ...
+   obj:*/dash
+}
+
+{
+   dash-cond
+   Memcheck:Cond
+   obj:*/dash
 }
